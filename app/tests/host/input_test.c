@@ -124,6 +124,14 @@ static int output(int handle)
 int scePadSetVibrationMode(int handle, int mode) { assert(mode == 2); return output(handle); }
 int scePadSetTriggerEffect(int handle, const pad_trigger_param *p) { (void)p; return output(handle); }
 int scePadSetVibration(int handle, const void *p) { (void)p; return output(handle); }
+/* PS VR2 (jelly5_vr.c): no headset on the host */
+void jelly5_vr_input(uint32_t *pressed, uint32_t held) { (void)pressed; (void)held; }
+int jelly5_vr_controllers(uint32_t *buttons, uint8_t sticks[4])
+{
+    *buttons = 0;
+    sticks[0] = sticks[1] = sticks[2] = sticks[3] = 128;
+    return 0;
+}
 int scePadSetLightBar(int handle, const ScePadColor *p) { (void)p; return output(handle); }
 int scePadResetLightBar(int handle) { return output(handle); }
 

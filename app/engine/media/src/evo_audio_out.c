@@ -10,6 +10,7 @@
  * façade at A8.
  */
 #include "evo_audio_out.h"
+#include "evo_vr_audio.h"
 
 #include <math.h>
 #include <time.h>
@@ -56,6 +57,9 @@ extern int               video_decode_ready;
 extern int               video_decode_done;
 extern int               audio_stream_index;
 extern int               evo_audio_channels;
+/* Jelly5: PS VR2 spatial sound: the queue holds evo_audio_channels (2 or 8),
+ * the port is stereo, each block rendered for the head. */
+int                      evo_audio_spatial = 0;
 extern AVFormatContext  *play_fmt;
 extern AVCodecContext   *audio_ctx;
 extern PacketQueue       audio_packet_queue;
@@ -377,6 +381,14 @@ void *audio_output_thread(void *arg) {
             }
             double media = 0.0;
             const evo_pcm_t *blk = next_output_block(&media);
+            if (blk && evo_audio_spatial) {
+                /* Jelly5: PS VR2. The queue keeps the source's channels; they are
+                 * rendered to the stereo port for the head as it is turned now,
+                 * so the sound stays at the screen. */
+                static evo_pcm_t vr_stereo[AUDIO_BLOCK_SAMPLES * 2];
+                evo_vr_audio_render(blk, evo_audio_channels, 0, AUDIO_BLOCK_SAMPLES, vr_stereo);
+                blk = vr_stereo;
+            }
             if (blk) {
                 if (evo_audio_port_float) {
                     sceAudioOutOutput(audio_handle, blk);
@@ -384,7 +396,7 @@ void *audio_output_thread(void *arg) {
                     /* S16 port fallback: convert this block. 32768 is the
                      * inverse of the decoders' s16 -> float scale, so 16-bit
                      * sources come back bit for bit; rounded, not truncated. */
-                    const int n = AUDIO_BLOCK_SAMPLES * evo_audio_channels;
+                    const int n = AUDIO_BLOCK_SAMPLES * (evo_audio_spatial ? 2 : evo_audio_channels);
                     for (int i = 0; i < n; i++) {
                         const float v = blk[i] * 32768.0f;
                         s16_block[i] = v >= 32767.0f ? 32767 : v <= -32768.0f ? -32768

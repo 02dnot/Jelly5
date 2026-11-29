@@ -168,8 +168,9 @@ Action Profiles::input(uint32_t p)
 void Profiles::draw(double, float dt)
 {
     m_animating = false;
-    gfx::fill({0, 0, gfx::W, gfx::H}, kBg);
+    gfx::fill(gfx::canvas(), kBg);
     gfx::fill_vgradient({0, 0, gfx::W, gfx::H}, 0x40302048u, 0x00000000u);
+    gfx::vr_world();   /* PS VR2: the page floats */
     const int ns = (int)m_servers.size();
     const bool pills = ns > 0;
     const float oy = pills ? 40 : 0;   /* room for the pills under the title */

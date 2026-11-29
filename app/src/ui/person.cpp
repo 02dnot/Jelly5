@@ -183,7 +183,7 @@ void Person::draw(double now, float dt)
                 if ((pass == 0) == f)
                     continue;
                 const float x = kPad + i * (kPosterW + kGap) - m_scroll[r].value;
-                if (x > gfx::W || x + kPosterW < -40)
+                if (x > gfx::W + gfx::margin_x() || x + kPosterW < -40 - gfx::margin_x())
                     continue;
                 const float lift = m_lifts.step(items[i].id + std::to_string(r), f, dt, &m_animating);
                 draw_poster(m_client, items[i], {x, y + 30, kPosterW, kPosterH}, lift, 1.f);

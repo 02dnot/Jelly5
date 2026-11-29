@@ -50,7 +50,8 @@ enum {
     EVO_AGC_PIPE_VIDEO_DV5_PQ = 73,   /* Dolby Vision profile 5 -> HDR10 */
     EVO_AGC_PIPE_UI_GLASS = 74,       /* Jelly5: liquid glass pane (app/shaders/liquid_glass.pipe) */
     EVO_AGC_PIPE_UI_GLASS_PQ = 75,    /* Jelly5: the glass on the HDR10 scanout (PQ in, PQ out) */
-    EVO_AGC_PIPE_COUNT = 76,
+    EVO_AGC_PIPE_VR_SCENE = 76,       /* Jelly5: PS VR2 room objects projected per eye (app/shaders/vr_scene.pipe) */
+    EVO_AGC_PIPE_COUNT = 77,
 
     EVO_AGC_UP_S_CONVS = 4,
     EVO_AGC_UP_M_CONVS = 7,
@@ -339,6 +340,88 @@ int  evo_agc_blit_yuv(const uint8_t *y,  int y_pitch,
 
 /* 1 if that pipeline compiled and can be bound. */
 int evo_agc_runtime_pipeline_valid(int pipeline_id);
+
+/* Jelly5 PS VR2. The UI and the player draw for the TV as usual;
+ * while a view is set, frame_end projects that picture per eye onto a curved
+ * screen in a room into the headset's eye buffer, hands it to `submit` once
+ * the GPU is done, and leaves the TV on its last flipped picture. */
+typedef struct evo_agc_vr_view {
+    int   buffer;          /* eye buffer to draw into */
+    float q[2][4];         /* each eye's orientation in room space (x, y, z, w) */
+    float tan[2][4];       /* each eye's tangents: left, right, up, down */
+    float pos[3];          /* the head's position in room space (m), from where it was recentred */
+} evo_agc_vr_view_t;
+/* `count` eye buffers of (2 * eye_w) x eye_h RGBA8 in render-target tiling,
+ * with each one's 32-byte T# for the Hmd2 layer. 0 on success. */
+int  evo_agc_vr_targets(uint32_t eye_w, uint32_t eye_h, int count, uint32_t tsharp[][8]);
+/* VR left (its buffers unregistered): its memory goes back a few frames on. */
+void evo_agc_vr_release(void);
+/* The frame being built; NULL leaves VR (TV flips resume). */
+void evo_agc_vr_set_view(const evo_agc_vr_view_t *view);
+/* The frame being built has no headset slot: it goes nowhere (not into an eye
+ * buffer Hmd2 may still show, nor to the TV). */
+void evo_agc_vr_drop_frame(void);
+void evo_agc_vr_set_submit(void (*submit)(void));
+/* cinema: 1 a film plays (big screen, lights down); stereo: 0 one picture,
+ * 1 side by side, 2 over/under. -1 leaves a value as it is. */
+void evo_agc_vr_set_scene(int cinema, int stereo);
+/* The room lit by the picture's edges (ambilight), on by default. */
+void evo_agc_vr_set_ambilight(int on);
+/* How the screen is filtered: 0 sharp, 1 balanced (default), 2 steady. */
+void evo_agc_vr_set_softness(int softness);
+/* A film's screen width in degrees, and whether screens are curved. */
+void evo_agc_vr_set_film_size(float degrees);
+void evo_agc_vr_set_curved(int curved);
+/* In the headset, in the player: after the film (before subtitles and menus)
+ * is drawn, keep a copy of it and clear the TV picture to transparent, so
+ * the menus are shown on their own, always in front. 0 when split. */
+int  evo_agc_vr_capture_video(void);
+/* 1 once this frame's film was taken apart (the TV picture is clear under the
+ * menus: glass has nothing to blur). */
+int  evo_agc_vr_video_split(void);
+/* The player's controls are up: its menus move down under the picture. */
+void evo_agc_vr_set_controls(int on);
+/* Development: the next headset frame's left eye (quarter size, RGB) to cb,
+ * which takes the malloc'd pixels over. */
+void evo_agc_vr_request_shot(void (*cb)(uint8_t *rgb, int w, int h));
+/* A film's projection: 0 a screen, 180 the front half of a sphere (VR180),
+ * 360 all of it. */
+void evo_agc_vr_set_projection(int degrees);
+/* Stereo films with the eyes the other way round. */
+void evo_agc_vr_set_swap(int swap);
+void evo_agc_vr_get_format(int *projection, int *stereo, int *swap);
+/* The playing picture's display aspect (where it sits in the TV picture). */
+void evo_agc_vr_set_video_aspect(float aspect);
+/* A part of the menus lifted towards the viewer this frame, in the UI's
+ * 1920x1080 units: a card, a poster. depth in metres (eased with a little
+ * bounce, per key), feather the soft edge in UI pixels, glow a halo of its
+ * own colours behind it, below: the height under it that comes along (its
+ * title) without a shadow. It is taken out of the page, so nothing of it
+ * stays behind. Ignored outside the headset. */
+void evo_agc_vr_lift(float x, float y, float w, float h, float below, float radius, float depth, float feather,
+                     float opacity, unsigned key, int glow);
+/* While the menus float (their background cleared this frame): that
+ * background, halved (RGBA, tiled), for glass to blur. 0 when there is none. */
+int  evo_agc_vr_backdrop(uint64_t *addr, uint32_t *w, uint32_t *h);
+/* How big the UI's canvas is drawn in the panel: 1 on the TV; in the
+ * headset's menus (4K) less, centred, so rows and art run on past its edges
+ * and the headset shows the whole panel, wider. */
+float evo_agc_vr_wide_scale(void);
+/* A VR screen of its own: what it draws is not a picture on the TV's canvas
+ * but objects in the room, each at its own depth (metres towards the viewer,
+ * negative further away). Vertices are in panel units (0..1 the panel; past
+ * it they run on round the viewer). tsharp: the texture's 8-dword T#. A part
+ * lifted with evo_agc_vr_lift takes the lift's depth. 0 when kept. */
+typedef struct evo_agc_vr_svtx { float x, y, u, v; uint32_t rgba; } evo_agc_vr_svtx_t;
+int  evo_agc_vr_scene_add(const evo_agc_vr_svtx_t *v, int nv, const uint16_t *idx, int ni, const uint32_t tsharp[8],
+                          int bilinear, float depth, int shadow);
+/* The canvas cleared to transparent (a VR screen drew nothing on it). */
+void evo_agc_vr_clear_page(void);
+/* Mid-frame, once a screen's background is drawn (before its text): kept,
+ * blurred, as the world far behind and around it, and the TV picture
+ * cleared to transparent: the menus float in the room with no screen
+ * around them. 1 when cleared (the caller leaves out its scrims). */
+int  evo_agc_vr_capture_world(void);
 
 
 #ifdef __cplusplus

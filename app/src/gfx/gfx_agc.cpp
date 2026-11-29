@@ -49,6 +49,20 @@ struct Vertex {
 
 bool s_ready = false;
 float s_scale = 1.f;            /* panel px per logical px */
+float s_base = 1.f;             /* the same on the TV */
+float s_ox = 0.f, s_oy = 0.f;   /* PS VR2 menus: the canvas smaller, centred (panel px), so rows run on past it */
+bool s_scene = false;           /* PS VR2: drawing goes into the room as objects, not onto the canvas */
+int s_scene_nest = 0;           /* begins not yet ended (the frame's, a screen's inside it) */
+float s_scene_depth = 0.f;      /* metres towards the viewer, for what is drawn next */
+bool s_scene_content = false;   /* something stands in the room (not only its far wall) */
+float s_scene_floor = -10.f;    /* after a veil: everything in front of it */
+bool s_scene_veil = false;      /* the quad coming is a veil: thinning out at its edges */
+bool s_scene_additive = false;  /* far wall layers added to each other (their weights sum to one) */
+struct RoomArt { const Texture *t; Rect where; float a; };
+RoomArt s_room_art[4];          /* the room's art, blurred, for its glass: its layers, in order */
+int s_room_arts = 0;
+float s_scene_in = 1.f;         /* a new screen settling into the room: 0 just come .. 1 in place */
+bool s_scene_shadow = false;    /* a shadow: it stays where it falls when its card lifts */
 int s_pw = 1920, s_ph = 1080;
 uint64_t s_frame = 0;
 Texture *s_white = nullptr;
@@ -101,6 +115,21 @@ bool build_tsharp(const Texture *t, uint32_t *td)
     return true;
 }
 
+/* The depth a draw goes in at, and a note that the room has things in it. */
+static float scene_depth_now()
+{
+    if (s_scene_depth > -3.f)
+        s_scene_content = true;
+    float d = std::max(s_scene_depth, s_scene_floor);
+    if (d > -3.f && s_scene_in < 1.f) {   /* a new screen's things glide forward into place */
+        const float k = 1.f - s_scene_in;
+        d -= 0.35f * k * k;
+    }
+    return d;
+}
+
+static bool s_scene_fine = false;   /* PS VR2: the mesh coming is already in small pieces */
+
 void draw_mesh(const Vertex *v, int nv, const uint16_t *idx, int ni, const Texture *t, const Rect *clip,
                float radius, bool bilinear = true)
 {
@@ -108,6 +137,140 @@ void draw_mesh(const Vertex *v, int nv, const uint16_t *idx, int ni, const Textu
         return;
     if (!t)
         t = s_white;
+    if (s_scene) {   /* PS VR2: an object in the room, in panel units */
+        (void)clip;
+        (void)radius;
+        uint32_t td[8] = {0};
+        if (!build_tsharp(t, td))
+            return;
+        /* Every triangle split into pieces no more than ~56 px across, so all of
+         * it bends round the viewer with the rest (a rim or a shadow drawn as a
+         * few long pieces cut straight across the curve) and no texture swims. */
+        const bool clipped = !s_scissors.empty();
+        if (s_scene_fine && !clipped) {   /* already in small pieces (scene_quad's) */
+            static evo_agc_vr_svtx_t fv[2048];
+            if (nv > 2048)
+                return;
+            for (int i = 0; i < nv; i++) {
+                fv[i].x = (v[i].x * s_scale + s_ox) / (float)s_pw;
+                fv[i].y = (v[i].y * s_scale + s_oy) / (float)s_ph;
+                fv[i].u = v[i].u;
+                fv[i].v = v[i].v;
+                fv[i].rgba = v[i].rgba;
+            }
+            evo_agc_vr_scene_add(fv, nv, idx, ni, td, bilinear ? 1 : 0, scene_depth_now(), s_scene_shadow ? 1 : 0);
+            return;
+        }
+        static evo_agc_vr_svtx_t sv[4096];
+        static uint16_t si[12288];
+        int n = 0, m = 0;
+        auto flush = [&]() {
+            if (m)
+                evo_agc_vr_scene_add(sv, n, si, m, td, bilinear ? 1 : 0, scene_depth_now(), s_scene_shadow ? 1 : 0);
+            n = m = 0;
+        };
+        auto put = [&](const Vertex &a, const Vertex &b, const Vertex &c, float wa, float wb, float wc) {
+            evo_agc_vr_svtx_t &o = sv[n++];
+            const float x = a.x * wa + b.x * wb + c.x * wc, y = a.y * wa + b.y * wb + c.y * wc;
+            o.x = (x * s_scale + s_ox) / (float)s_pw;
+            o.y = (y * s_scale + s_oy) / (float)s_ph;
+            o.u = a.u * wa + b.u * wb + c.u * wc;
+            o.v = a.v * wa + b.v * wb + c.v * wc;
+            uint32_t col = 0;
+            for (int sh = 0; sh < 32; sh += 8) {
+                const float ch = (float)((a.rgba >> sh) & 0xffu) * wa + (float)((b.rgba >> sh) & 0xffu) * wb +
+                                 (float)((c.rgba >> sh) & 0xffu) * wc;
+                col |= (uint32_t)std::min(255.f, ch + 0.5f) << sh;
+            }
+            o.rgba = col;
+        };
+        /* A clip (a scrolled list under its header): each triangle cut to it
+         * here, as the scissor does on the TV. */
+        auto lerp_v = [](const Vertex &p, const Vertex &q, float f) {
+            Vertex o;
+            o.x = p.x + (q.x - p.x) * f, o.y = p.y + (q.y - p.y) * f;
+            o.u = p.u + (q.u - p.u) * f, o.v = p.v + (q.v - p.v) * f;
+            o.rgba = 0;
+            for (int sh = 0; sh < 32; sh += 8) {
+                const float pc = (float)((p.rgba >> sh) & 0xffu), qc = (float)((q.rgba >> sh) & 0xffu);
+                o.rgba |= (uint32_t)std::min(255.f, pc + (qc - pc) * f + 0.5f) << sh;
+            }
+            return o;
+        };
+        Rect cr = clipped ? s_scissors.back() : Rect{};
+        if (clipped) {   /* a clip that stops only at the TV picture's edges runs on in the room */
+            const float big = 1e5f;
+            const float x1 = cr.x + cr.w >= W - 0.5f ? big : cr.x + cr.w, y1 = cr.y + cr.h >= H - 0.5f ? big : cr.y + cr.h;
+            const float x0 = cr.x <= 0.5f ? -big : cr.x, y0 = cr.y <= 0.5f ? -big : cr.y;
+            cr = {x0, y0, x1 - x0, y1 - y0};
+        }
+        Vertex tri_buf[3 * 16];
+        int tri_n = 0;
+        auto clip_tri = [&](const Vertex &a, const Vertex &b, const Vertex &c) {
+            tri_n = 0;
+            Vertex poly[12], tmp[12];
+            int pn = 3;
+            poly[0] = a, poly[1] = b, poly[2] = c;
+            for (int e = 0; e < 4 && pn; e++) {
+                auto inside = [&](const Vertex &q) {
+                    return e == 0 ? q.x >= cr.x : e == 1 ? q.x <= cr.x + cr.w : e == 2 ? q.y >= cr.y : q.y <= cr.y + cr.h;
+                };
+                auto cut = [&](const Vertex &p, const Vertex &q) {
+                    const float pv = e < 2 ? p.x : p.y, qv = e < 2 ? q.x : q.y;
+                    const float edge = e == 0 ? cr.x : e == 1 ? cr.x + cr.w : e == 2 ? cr.y : cr.y + cr.h;
+                    return lerp_v(p, q, qv == pv ? 0.f : (edge - pv) / (qv - pv));
+                };
+                int tn = 0;
+                for (int i = 0; i < pn && tn < 11; i++) {
+                    const Vertex &p = poly[i], &q = poly[(i + 1) % pn];
+                    const bool pi = inside(p), qi = inside(q);
+                    if (pi)
+                        tmp[tn++] = p;
+                    if (pi != qi)
+                        tmp[tn++] = cut(p, q);
+                }
+                pn = tn;
+                for (int i = 0; i < pn; i++)
+                    poly[i] = tmp[i];
+            }
+            for (int i = 1; i + 1 < pn && tri_n < 16; i++) {
+                tri_buf[3 * tri_n] = poly[0], tri_buf[3 * tri_n + 1] = poly[i], tri_buf[3 * tri_n + 2] = poly[i + 1];
+                tri_n++;
+            }
+        };
+        for (int k = 0; k + 2 < ni; k += 3) {
+            if (idx[k] >= nv || idx[k + 1] >= nv || idx[k + 2] >= nv)
+                continue;
+            if (clipped)
+                clip_tri(v[idx[k]], v[idx[k + 1]], v[idx[k + 2]]);
+            else
+                tri_buf[0] = v[idx[k]], tri_buf[1] = v[idx[k + 1]], tri_buf[2] = v[idx[k + 2]], tri_n = 1;
+            for (int q = 0; q < tri_n; q++) {
+            const Vertex &a = tri_buf[3 * q], &b = tri_buf[3 * q + 1], &c = tri_buf[3 * q + 2];
+            const float l = std::max({std::hypot(b.x - a.x, b.y - a.y), std::hypot(c.x - b.x, c.y - b.y),
+                                      std::hypot(a.x - c.x, a.y - c.y)});
+            /* ~3 degrees a piece; a shadow (soft) in bigger ones */
+            const int d = std::max(1, std::min(12, (int)std::ceil(l / (s_scene_shadow ? 240.f : 90.f))));
+            const int need_v = (d + 1) * (d + 2) / 2, need_i = 3 * d * d;
+            if (n + need_v > 4096 || m + need_i > 12288)
+                flush();
+            /* rows of a triangular grid: point (i, j) at a + (b-a) i/d + (c-a) j/d */
+            const int base = n;
+            for (int j = 0; j <= d; j++)
+                for (int i = 0; i + j <= d; i++)
+                    put(a, b, c, 1.f - (float)(i + j) / d, (float)i / d, (float)j / d);
+            auto id = [&](int i, int j) { return (uint16_t)(base + j * (d + 1) - j * (j - 1) / 2 + i); };
+            for (int j = 0; j < d; j++)
+                for (int i = 0; i + j < d; i++) {
+                    si[m++] = id(i, j), si[m++] = id(i + 1, j), si[m++] = id(i, j + 1);
+                    if (i + j + 1 < d)
+                        si[m++] = id(i + 1, j), si[m++] = id(i + 1, j + 1), si[m++] = id(i, j + 1);
+                }
+            }
+        }
+        flush();
+        return;
+    }
     evo_agc_transient_ring_t *ring = evo_agc_runtime_get_transient_ring();
     const uint32_t slot = evo_agc_runtime_get_current_slot();
     evo_agc_transient_slice_t cons, cons_d, verts, vsh, tex_d, ib;
@@ -125,8 +288,8 @@ void draw_mesh(const Vertex *v, int nv, const uint16_t *idx, int ni, const Textu
     Vertex *out = (Vertex *)verts.cpu;
     for (int i = 0; i < nv; i++) {
         out[i] = v[i];
-        out[i].x *= s_scale;
-        out[i].y *= s_scale;
+        out[i].x = out[i].x * s_scale + s_ox;
+        out[i].y = out[i].y * s_scale + s_oy;
     }
     std::memcpy(ib.cpu, idx, (size_t)ni * 2u);
 
@@ -139,10 +302,10 @@ void draw_mesh(const Vertex *v, int nv, const uint16_t *idx, int ni, const Textu
     m[13] = 1.0f;
     m[15] = 1.0f;
     if (clip && radius > 0) {
-        m[20] = clip->x * s_scale;
-        m[21] = clip->y * s_scale;
-        m[22] = (clip->x + clip->w) * s_scale;
-        m[23] = (clip->y + clip->h) * s_scale;
+        m[20] = clip->x * s_scale + s_ox;
+        m[21] = clip->y * s_scale + s_oy;
+        m[22] = (clip->x + clip->w) * s_scale + s_ox;
+        m[23] = (clip->y + clip->h) * s_scale + s_oy;
         m[25] = 1.0f;
         m[28] = m[29] = m[30] = m[31] = radius * s_scale;
     }
@@ -208,11 +371,179 @@ static uint32_t lerp_color(uint32_t a, uint32_t b, float t)
 }
 
 
+/* PS VR2: the far wall (a screen's art behind everything) darker where text
+ * and rows sit in front of it: lower down behind the rows, and to the left
+ * behind the title's text. Its colour only. */
+static float far_shade(float x, float y)
+{
+    auto smooth = [](float v) {
+        v = std::max(0.f, std::min(1.f, v));
+        return v * v * (3.f - 2.f * v);
+    };
+    const float rows = 1.f - 0.5f * smooth((y - 520.f) / 420.f);
+    const float text = 1.f - 0.4f * smooth((1150.f - x) / 650.f) * smooth((y + 100.f) / 300.f);
+    return 0.85f * rows * text;
+}
+
+/* ...and how much of it is there: it thins out to nothing well before its own
+ * edges (fx, fy: where in it, 0..1), into whatever the room is, so no edge or
+ * square can be seen; a little less overhead, where the tab bar sits. */
+static float far_fade(float fx, float fy)
+{
+    auto smooth = [](float v) {
+        v = std::max(0.f, std::min(1.f, v));
+        return v * v * (3.f - 2.f * v);
+    };
+    return smooth(fx / 0.24f) * smooth((1.f - fx) / 0.24f) * smooth(fy / 0.30f) * smooth((1.f - fy) / 0.26f);
+}
+
+/* PS VR2: a rounded rect's outline for the room, as points and outward
+ * normals: the corners' arcs (finer the bigger they are), points along the
+ * straight sides. Returns how many (at most 256). */
+static int scene_outline(const Rect &r, float rad, float *ox, float *oy, float *onx, float *ony)
+{
+    int m = 0;
+    const int per = std::max(4, std::min(14, (int)std::ceil(rad / 5.f)));   /* points per corner */
+    const float step = std::max(72.f, (2.f * (r.w + r.h)) / 100.f);        /* along the sides */
+    for (int corner = 0; corner < 4; corner++) {
+        const float ccx = corner == 1 || corner == 2 ? r.x + r.w - rad : r.x + rad;
+        const float ccy = corner >= 2 ? r.y + r.h - rad : r.y + rad;
+        for (int i = 0; i < per && m < 256; i++) {
+            const float ang = 3.14159265f * (1.f + 0.5f * (float)corner + 0.5f * (float)i / (float)(per - 1));
+            onx[m] = std::cos(ang), ony[m] = std::sin(ang);
+            ox[m] = ccx + onx[m] * rad, oy[m] = ccy + ony[m] * rad;
+            m++;
+        }
+        /* the side from this corner's arc to the next one's */
+        const int nc = (corner + 1) & 3;
+        const float ncx = nc == 1 || nc == 2 ? r.x + r.w - rad : r.x + rad;
+        const float ncy = nc >= 2 ? r.y + r.h - rad : r.y + rad;
+        const float ex = ox[m - 1], ey = oy[m - 1], nx = onx[m - 1], ny = ony[m - 1];
+        const float sx = ncx + nx * rad, sy = ncy + ny * rad;   /* the next arc starts on the same normal */
+        const float len = std::hypot(sx - ex, sy - ey);
+        const int segs = (int)(len / step);
+        for (int k = 1; k < segs && m < 256; k++) {
+            const float f = (float)k / (float)segs;
+            ox[m] = ex + (sx - ex) * f, oy[m] = ey + (sy - ey) * f;
+            onx[m] = nx, ony[m] = ny;
+            m++;
+        }
+    }
+    return m;
+}
+
+/* PS VR2 scene: a quad as an object in the room. Rounded: its outline (the
+ * corners' arcs, finer the bigger they are, and points along the straight
+ * sides), then rings of it inwards to the centre and one just outside it,
+ * clear, for a soft edge. Square: a grid. Either way no triangle is much
+ * over ~90 px across: a texture across a big triangle is interpolated flat
+ * on the screen and swims as the head moves. */
+static void scene_quad(const Rect &r, const Texture *t, float u0, float v0, float u1, float v1, uint32_t c_tl,
+                       uint32_t c_tr, uint32_t c_bl, uint32_t c_br, float radius)
+{
+    static Vertex vv[2048];
+    static uint16_t ix[12288];
+    int nv = 0, ni = 0;
+    const bool far = s_scene_depth <= -3.f;   /* the room's far wall: shaded where it is */
+    auto at = [&](float x, float y, float a) {
+        const float fx = std::max(0.f, std::min(1.f, (x - r.x) / r.w)), fy = std::max(0.f, std::min(1.f, (y - r.y) / r.h));
+        uint32_t c = lerp_color(lerp_color(c_tl, c_tr, fx), lerp_color(c_bl, c_br, fx), fy);
+        if (a < 1.f)
+            c = scale_color(c, a);
+        if (s_scene_veil)
+            c = scale_color(c, far_fade(fx, fy));
+        if (far) {   /* darker for reading, and thinning out at its edges */
+            const float k = far_shade(x, y);
+            c = (c & 0xff000000u) | (scale_color(c, k) & 0x00ffffffu);
+            c = scale_color(c, far_fade(fx, fy));
+            if (s_scene_additive)
+                c &= 0x00ffffffu;   /* alpha 0 under premultiplied blending: added */
+        }
+        vv[nv++] = {x, y, c, u0 + (u1 - u0) * fx, v0 + (v1 - v0) * fy};
+    };
+    const float rad = std::min(radius, std::min(r.w, r.h) * 0.5f);
+    if (rad > 0.5f) {
+        static float ox[256], oy[256], onx[256], ony[256];
+        const int m = scene_outline(r, rad, ox, oy, onx, ony);
+        const float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
+        const float half = std::max(r.w, r.h) * 0.5f;
+        const int inner = std::max(2, std::min(6, (int)std::ceil(half / 80.f)));   /* rings to the edge */
+        const int rings = inner + 1;                                                /* + the clear one */
+        if (1 + rings * m > 2048 || (3 * m + 6 * m * (rings - 1)) > 12288)
+            return;
+        const float e = 1.3f;   /* the soft edge: this far each side (~2 eye px in all, no shimmer) */
+        at(cx, cy, 1.f);
+        for (int j = 1; j <= rings; j++)
+            for (int i = 0; i < m; i++) {
+                if (j == rings) {
+                    at(ox[i] + onx[i] * e, oy[i] + ony[i] * e, 0.f);
+                    continue;
+                }
+                const float px = ox[i] - onx[i] * e, py = oy[i] - ony[i] * e;
+                const float f = (float)j / (float)inner;
+                at(cx + (px - cx) * f, cy + (py - cy) * f, 1.f);
+            }
+        for (int i = 0; i < m; i++) {   /* the centre's fan, then quads between rings */
+            const int i2 = (i + 1) % m;
+            ix[ni++] = 0, ix[ni++] = (uint16_t)(1 + i), ix[ni++] = (uint16_t)(1 + i2);
+        }
+        for (int j = 1; j < rings; j++)
+            for (int i = 0; i < m; i++) {
+                const int i2 = (i + 1) % m;
+                const uint16_t a = (uint16_t)(1 + (j - 1) * m + i), b = (uint16_t)(1 + (j - 1) * m + i2);
+                const uint16_t c = (uint16_t)(1 + j * m + i), d = (uint16_t)(1 + j * m + i2);
+                ix[ni++] = a, ix[ni++] = c, ix[ni++] = b;
+                ix[ni++] = b, ix[ni++] = c, ix[ni++] = d;
+            }
+    } else {
+        const int nx = std::max(1, std::min(28, (int)std::ceil(r.w / 96.f)));
+        const int ny = std::max(1, std::min(18, (int)std::ceil(r.h / 96.f)));
+        for (int j = 0; j <= ny; j++)
+            for (int i = 0; i <= nx; i++)
+                at(r.x + r.w * (float)i / (float)nx, r.y + r.h * (float)j / (float)ny, 1.f);
+        for (int j = 0; j < ny; j++)
+            for (int i = 0; i < nx; i++) {
+                const uint16_t a = (uint16_t)(j * (nx + 1) + i), b = (uint16_t)(a + 1);
+                const uint16_t c = (uint16_t)(a + nx + 1), d = (uint16_t)(c + 1);
+                ix[ni++] = a, ix[ni++] = b, ix[ni++] = c;
+                ix[ni++] = b, ix[ni++] = d, ix[ni++] = c;
+            }
+    }
+    s_scene_fine = true;
+    draw_mesh(vv, nv, ix, ni, t, nullptr, 0);
+    s_scene_fine = false;
+}
+
 void quad(const Rect &r, const Texture *t, float u0, float v0, float u1, float v1, uint32_t c_tl,
           uint32_t c_tr, uint32_t c_bl, uint32_t c_br, float radius)
 {
     if (r.w <= 0 || r.h <= 0)
         return;
+    if (s_scene && r.x <= 0.5f && r.y <= 0.5f && r.x + r.w >= W - 0.5f && r.y + r.h >= H - 0.5f) {
+        /* a screen's background (or a dimming over it): the room's far wall,
+         * all round the viewer, not a panel with edges */
+        const Rect c = canvas();
+        const float d = s_scene_depth;
+        const bool tv_sized = r.w <= W + 1.f && r.h <= H + 1.f;   /* drawn for the TV: grown to the room */
+        if (s_scene_content && (!t || t == s_white)) {
+            /* a dimming over a screen (under a sheet or a menu): a veil in front
+             * of what stands there, and what comes next in front of the veil */
+            s_scene_depth = std::max(d, 0.30f);
+            s_scene_veil = true;
+            scene_quad(tv_sized ? c : r, t, u0, v0, u1, v1, c_tl, c_tr, c_bl, c_br, 0);
+            s_scene_veil = false;
+            s_scene_floor = std::max(s_scene_floor, 0.32f);
+        } else {
+            s_scene_depth = std::min(d, -3.5f);
+            scene_quad(tv_sized ? c : r, t, u0, v0, u1, v1, c_tl, c_tr, c_bl, c_br, 0);
+        }
+        s_scene_depth = d;
+        return;
+    }
+    if (s_scene && !s_mask_on) {
+        scene_quad(r, t, u0, v0, u1, v1, c_tl, c_tr, c_bl, c_br, radius);
+        return;
+    }
     if (s_mask_on) {
         /* Cut at the mask's ramps that cross r; the rounding keeps r as its shape. */
         float xs[6], ys[6];
@@ -237,6 +568,12 @@ void quad(const Rect &r, const Texture *t, float u0, float v0, float u1, float v
                     const float fx = (x - r.x) / r.w, fy = (y - r.y) / r.h;
                     const uint32_t c = lerp_color(lerp_color(c_tl, c_tr, fx), lerp_color(c_bl, c_br, fx), fy);
                     v[k] = {x, y, scale_color(c, mask_at(x, y)), u0 + (u1 - u0) * fx, v0 + (v1 - v0) * fy};
+                }
+                if (s_scene) {   /* PS VR2: each piece bends round the viewer as the rest does */
+                    const bool whole = nx == 2 && ny == 2;
+                    scene_quad({v[0].x, v[0].y, v[1].x - v[0].x, v[2].y - v[0].y}, t, v[0].u, v[0].v, v[3].u, v[3].v,
+                               v[0].rgba, v[1].rgba, v[2].rgba, v[3].rgba, whole ? radius : 0.f);
+                    continue;
                 }
                 draw_mesh(v, 4, kQuad, 6, t, &r, radius);
             }
@@ -315,7 +652,7 @@ bool init()
     if (s_ready)
         return true;
     evo_agc_runtime_get_size(&s_pw, &s_ph);
-    s_scale = (float)s_pw / W;
+    s_scale = s_base = (float)s_pw / W;
     if (!pool_init(512u * 1024u * 1024u))
         return false;
     s_ready = true;
@@ -329,10 +666,71 @@ bool init()
 
 float scale() { return s_scale; }
 
+/* PS VR2 menus: the canvas drawn at k of its size in the middle of the panel
+ * (rows, art and the glass go on past its edges); 1 on the TV. */
+static void place_canvas()
+{
+    const float k = evo_agc_vr_wide_scale();
+    s_scale = s_base * k;
+    s_ox = (float)s_pw * (1.f - k) * 0.5f;
+    s_oy = (float)s_ph * (1.f - k) * 0.5f;
+}
+
+/* A VR screen of its own runs on round the viewer (~180 degrees, one logical
+ * pixel an eye pixel); the canvas, to the panel's edges. */
+float margin_x() { return s_scene ? 1100.f : s_ox / s_scale; }
+float margin_y() { return s_scene ? 640.f : s_oy / s_scale; }
+
+bool vr_scene_begin()
+{
+    if (s_scene) {   /* inside the frame's: a screen of its own within it */
+        s_scene_nest++;
+        return true;
+    }
+    if (evo_agc_vr_wide_scale() >= 1.f)
+        return false;
+    s_scene = true;
+    s_scene_nest = 1;
+    s_scene_depth = 0.f;
+    s_scene_content = false;
+    s_scene_floor = -10.f;
+    s_room_arts = 0;
+    s_scene_in += (1.f - s_scene_in) * 0.14f;   /* ~0.4 s at 60 frames a second */
+    if (s_scene_in > 0.999f)
+        s_scene_in = 1.f;
+    return true;
+}
+
+void vr_scene_end()
+{
+    if (!s_scene)
+        return;
+    s_scene_depth = 0.f;   /* what comes next (the bar, menus) on the screen's own plane */
+    if (--s_scene_nest <= 0) {
+        s_scene = false;
+        s_scene_nest = 0;
+    }
+}
+
+bool vr_scene() { return s_scene; }
+
+void vr_depth(float metres) { s_scene_depth = metres; }
+float vr_depth_now() { return s_scene_depth; }
+void vr_scene_enter() { s_scene_in = 0.f; }
+void vr_additive(bool on) { s_scene_additive = on; }
+bool vr_scene_settling() { return s_scene_in < 1.f; }
+void vr_room_art(const Texture *blurred, const Rect &where, float opacity)
+{
+    if (blurred && s_room_arts < 4 && opacity > 0.f && where.w > 0 && where.h > 0)
+        s_room_art[s_room_arts++] = {blurred, where, opacity};
+}
+Rect canvas() { return {-margin_x(), -margin_y(), W + 2 * margin_x(), H + 2 * margin_y()}; }
+
 void begin_frame()
 {
     s_frame++;
     evo_agc_runtime_frame_begin();
+    place_canvas();
     evo_agc_runtime_clear_black();
     evo_agc_runtime_set_scissor(0, 0, s_pw, s_ph);
     s_scissors.clear();
@@ -343,6 +741,7 @@ void begin_frame()
 void begin_overlay()
 {
     s_frame++;
+    place_canvas();
     evo_agc_runtime_set_scissor(0, 0, s_pw, s_ph);
     s_scissors.clear();
     s_opacity_stack.clear();
@@ -424,7 +823,7 @@ void push_scissor(const Rect &r)
         c = {x0, y0, std::max(0.f, x1 - x0), std::max(0.f, y1 - y0)};
     }
     s_scissors.push_back(c);
-    evo_agc_runtime_set_scissor((int)std::floor(c.x * s_scale), (int)std::floor(c.y * s_scale),
+    evo_agc_runtime_set_scissor((int)std::floor(c.x * s_scale + s_ox), (int)std::floor(c.y * s_scale + s_oy),
                                 (int)std::ceil(c.w * s_scale), (int)std::ceil(c.h * s_scale));
 }
 
@@ -436,7 +835,7 @@ void pop_scissor()
         evo_agc_runtime_set_scissor(0, 0, s_pw, s_ph);
     } else {
         const Rect &c = s_scissors.back();
-        evo_agc_runtime_set_scissor((int)std::floor(c.x * s_scale), (int)std::floor(c.y * s_scale),
+        evo_agc_runtime_set_scissor((int)std::floor(c.x * s_scale + s_ox), (int)std::floor(c.y * s_scale + s_oy),
                                     (int)std::ceil(c.w * s_scale), (int)std::ceil(c.h * s_scale));
     }
 }
@@ -448,7 +847,7 @@ static void restore_scissor()
         evo_agc_runtime_set_scissor(0, 0, s_pw, s_ph);
     } else {
         const Rect &c = s_scissors.back();
-        evo_agc_runtime_set_scissor((int)std::floor(c.x * s_scale), (int)std::floor(c.y * s_scale),
+        evo_agc_runtime_set_scissor((int)std::floor(c.x * s_scale + s_ox), (int)std::floor(c.y * s_scale + s_oy),
                                     (int)std::ceil(c.w * s_scale), (int)std::ceil(c.h * s_scale));
     }
 }
@@ -516,8 +915,11 @@ static void glass_why(const char *why)
 static void glass_why(const char *) {}
 #endif
 
-static bool blur_pass(const Texture &src, float sigma, bool horizontal)
+/* norm_w, norm_h: the size the pass's pixel coordinates are measured in (the
+ * source's own, unless it is a smaller copy of the screen). */
+static bool blur_pass(const Texture &src, float sigma, bool horizontal, int norm_w = 0, int norm_h = 0)
 {
+    const float nw = (float)(norm_w ? norm_w : src.w), nh = (float)(norm_h ? norm_h : src.h);
     SceAgcCommandBuffer *cb = evo_agc_runtime_get_current_cb();
     evo_agc_transient_ring_t *ring = evo_agc_runtime_get_transient_ring();
     const uint32_t slot = evo_agc_runtime_get_current_slot();
@@ -541,8 +943,8 @@ static bool blur_pass(const Texture &src, float sigma, bool horizontal)
     const float radius = 3.f * sigma, two_s2 = 2.f * sigma * sigma;
     float *c = (float *)consts.cpu;
     std::memset(c, 0, 33u * 16u);
-    c[0] = 1.f / (float)src.w;
-    c[1] = 1.f / (float)src.h;
+    c[0] = 1.f / nw;
+    c[1] = 1.f / nh;
     c[2] = (float)taps;
     float w[16] = {0}, total = 1.f;
     for (int i = 1; i <= taps; i++) {
@@ -553,8 +955,8 @@ static bool blur_pass(const Texture &src, float sigma, bool horizontal)
     c[68] = 1.f / total;
     for (int i = 1; i <= taps; i++) {
         const float d = radius * (float)i / (float)taps;
-        c[4 + 4 * i + 0] = horizontal ? d / (float)src.w : 0.f;
-        c[4 + 4 * i + 1] = horizontal ? 0.f : d / (float)src.h;
+        c[4 + 4 * i + 0] = horizontal ? d / nw : 0.f;
+        c[4 + 4 * i + 1] = horizontal ? 0.f : d / nh;
         c[68 + 4 * i] = w[i] / total;
     }
     evo_agc_build_constant_vsharp((uint32_t *)cdesc.cpu, consts.gpu_addr, 33u * 16u);
@@ -634,7 +1036,7 @@ static bool glass_pass(const Texture &src, const Rect &r, float radius, float op
     const float half = std::max(1.f, std::min(r.w, r.h) / 2);
     const float bend = std::min(1.f, 32.f / half);
     const float k[24] = {
-        r.x * s, r.y * s, (r.x + r.w) * s, (r.y + r.h) * s,              /* uRect */
+        r.x * s + s_ox, r.y * s + s_oy, (r.x + r.w) * s + s_ox, (r.y + r.h) * s + s_oy,   /* uRect */
         radius * s, std::min(30.f, std::min(r.w, r.h) * 0.3f) * s,      /* uShape: radius, bevel */
         1.f / (float)src.w, 1.f / (float)src.h,
         s_light_x, s_light_y, 1.f, (1.f - 0.55f * lift) * bend,          /* uLight: dir, rim, refraction */
@@ -704,6 +1106,22 @@ static bool blur_layers(int bx0, int by0, int bx1, int by1, float sp, evo_agc_la
     /* While HDR video plays the scanout is 2:10:10:10 PQ: the blur carries the PQ
      * values over, and the glass reads them as such (liquid_glass_pq_out). */
     src_scan.ten_bit = evo_agc_runtime_hdr_output_active() != 0;
+    /* PS VR2, menus floating: the screen was cleared after its background,
+     * so the glass blurs that background's copy (half size) instead */
+    int norm_w = 0, norm_h = 0;
+    {
+        uint64_t ba = 0;
+        uint32_t bw = 0, bh = 0;
+        if (evo_agc_vr_backdrop(&ba, &bw, &bh)) {
+            src_scan.mem = (uint8_t *)(uintptr_t)ba;
+            src_scan.w = (int)bw;
+            src_scan.h = (int)bh;
+            src_scan.bgra = false;
+            src_scan.ten_bit = false;
+            norm_w = (int)scan.width;
+            norm_h = (int)scan.height;
+        }
+    }
     src_h.mem = (uint8_t *)(uintptr_t)h->gpu_addr;
     src_h.w = (int)h->width;
     src_h.h = (int)h->height;
@@ -716,7 +1134,7 @@ static bool blur_layers(int bx0, int by0, int bx1, int by1, float sp, evo_agc_la
     gpu_barrier();                                      /* what is drawn so far, finished and readable */
     evo_agc_set_layer_target(h);
     evo_agc_runtime_set_scissor(bx0, gy0, bx1 - bx0, gy1 - gy0);
-    bool ok = blur_pass(src_scan, sp, true);
+    bool ok = blur_pass(src_scan, sp, true, norm_w, norm_h);
     gpu_barrier();
     evo_agc_set_layer_target(v);
     evo_agc_runtime_set_scissor(bx0, by0, bx1 - bx0, by1 - by0);
@@ -743,6 +1161,25 @@ int backdrop_blur(const Rect &r, float radius, float sigma, float opacity, float
     /* The shader's pane is not drawn through premul, so push_opacity reaches it here;
      * the blur's own quads below take premul's (opacity stays the caller's for them). */
     const float shown = opacity * s_opacity;
+    if (shown > 0.f && (s_scene || evo_agc_vr_video_split())) {
+        /* PS VR2 room: the pane is glass with the room behind it (a tint, a sheen
+         * from above, a lit rim), the same for every caller; so in the player, where
+         * the film is drawn apart and the pane is over it in the headset */
+        for (int i = 0; s_scene && i < s_room_arts; i++) {
+            /* frosted: the room's art straight behind the pane (the same canvas
+             * place: everything in the room lies on rays from the head), blurred;
+             * its layers cross-fading as the backdrop's do */
+            const Rect &a = s_room_art[i].where;
+            const float u0 = (r.x - a.x) / a.w, v0 = (r.y - a.y) / a.h;
+            const float u1 = (r.x + r.w - a.x) / a.w, v1 = (r.y + r.h - a.y) / a.h;
+            const uint32_t c = premul(0xff9a9aa0u, shown * 0.92f * s_room_art[i].a);
+            quad(r, s_room_art[i].t, u0, v0, u1, v1, c, c, c, c, radius);
+        }
+        fill(r, scale_color(lift > 0 ? 0x40ffffffu : 0x302a2a34u, shown * (lift > 0 ? lift : 1.f)), radius);
+        fill_vgradient(r, scale_color(0x26ffffffu, shown), 0x00000000u, radius);
+        rim(r, radius, 0.9f * shown);
+        return 2;
+    }
     if (shown <= 0.f || !evo_agc_has_layers() || !evo_agc_runtime_pipeline_valid(EVO_AGC_PIPE_UI_BLUR))
         return 0;
     /* Panel pixels: the rect, and the rect grown by the blur's reach for the first pass. */
@@ -750,9 +1187,9 @@ int backdrop_blur(const Rect &r, float radius, float sigma, float opacity, float
      * the rim can be seen; without the shader a stronger blur carries the look. */
     const bool shader = evo_agc_runtime_pipeline_valid(EVO_AGC_PIPE_UI_GLASS);
     const float sp = (shader ? sigma * 0.3f : sigma) * s_scale;
-    const int x0 = std::max(0, (int)std::floor(r.x * s_scale)), y0 = std::max(0, (int)std::floor(r.y * s_scale));
-    const int x1 = std::min(s_pw, (int)std::ceil((r.x + r.w) * s_scale));
-    const int y1 = std::min(s_ph, (int)std::ceil((r.y + r.h) * s_scale));
+    const int x0 = std::max(0, (int)std::floor(r.x * s_scale + s_ox)), y0 = std::max(0, (int)std::floor(r.y * s_scale + s_oy));
+    const int x1 = std::min(s_pw, (int)std::ceil((r.x + r.w) * s_scale + s_ox));
+    const int y1 = std::min(s_ph, (int)std::ceil((r.y + r.h) * s_scale + s_oy));
     if (x1 <= x0 || y1 <= y0) {
         glass_why("empty rect");
         return 0;
@@ -763,7 +1200,7 @@ int backdrop_blur(const Rect &r, float radius, float sigma, float opacity, float
     int cx0 = x0, cy0 = y0, cx1 = x1, cy1 = y1;
     if (!s_scissors.empty()) {
         const Rect &c = s_scissors.back();
-        const int sx = (int)std::floor(c.x * s_scale), sy = (int)std::floor(c.y * s_scale);
+        const int sx = (int)std::floor(c.x * s_scale + s_ox), sy = (int)std::floor(c.y * s_scale + s_oy);
         cx0 = std::max(cx0, sx);
         cy0 = std::max(cy0, sy);
         cx1 = std::min(cx1, sx + (int)std::ceil(c.w * s_scale));
@@ -805,24 +1242,25 @@ int backdrop_blur(const Rect &r, float radius, float sigma, float opacity, float
         /* The blurred backdrop into the panel's rounded shape, as through a lens: a
          * little magnified inside, and along the straight edges what lies just outside
          * is drawn in, bent toward the rim. */
+        /* logical -> the layer's uv: (x * scale + offset) / its size, written as x' / W */
         const float W = (float)out_v.w / s_scale, H = (float)out_v.h / s_scale;   /* logical */
+        const float ox = s_ox / s_scale, oy = s_oy / s_scale;
+        auto U = [&](float x) { return (x + ox) / W; };
+        auto V = [&](float y) { return (y + oy) / H; };
         const float zoom = 0.035f, mx = r.w * zoom / 2, my = r.h * zoom / 2;
         const uint32_t col = premul(0xffffffffu, opacity);
-        quad(r, &out_v, (r.x + mx) / W, (r.y + my) / H, (r.x + r.w - mx) / W, (r.y + r.h - my) / H, col, col, col, col,
-             radius);
+        quad(r, &out_v, U(r.x + mx), V(r.y + my), U(r.x + r.w - mx), V(r.y + r.h - my), col, col, col, col, radius);
         const float e = std::min(14.f, std::min(r.w, r.h) / 6), bend = e * 1.4f;
         const float sx0 = r.x + radius, sx1 = r.x + r.w - radius, sy0 = r.y + radius, sy1 = r.y + r.h - radius;
         if (sx1 > sx0) {
-            quad({sx0, r.y, sx1 - sx0, e}, &out_v, sx0 / W, (r.y - bend) / H, sx1 / W, (r.y + e) / H, col, col, col,
-                 col, 0);
-            quad({sx0, r.y + r.h - e, sx1 - sx0, e}, &out_v, sx0 / W, (r.y + r.h - e) / H, sx1 / W,
-                 (r.y + r.h + bend) / H, col, col, col, col, 0);
+            quad({sx0, r.y, sx1 - sx0, e}, &out_v, U(sx0), V(r.y - bend), U(sx1), V(r.y + e), col, col, col, col, 0);
+            quad({sx0, r.y + r.h - e, sx1 - sx0, e}, &out_v, U(sx0), V(r.y + r.h - e), U(sx1), V(r.y + r.h + bend), col,
+                 col, col, col, 0);
         }
         if (sy1 > sy0) {
-            quad({r.x, sy0, e, sy1 - sy0}, &out_v, (r.x - bend) / W, sy0 / H, (r.x + e) / W, sy1 / H, col, col, col,
-                 col, 0);
-            quad({r.x + r.w - e, sy0, e, sy1 - sy0}, &out_v, (r.x + r.w - e) / W, sy0 / H, (r.x + r.w + bend) / W,
-                 sy1 / H, col, col, col, col, 0);
+            quad({r.x, sy0, e, sy1 - sy0}, &out_v, U(r.x - bend), V(sy0), U(r.x + e), V(sy1), col, col, col, col, 0);
+            quad({r.x + r.w - e, sy0, e, sy1 - sy0}, &out_v, U(r.x + r.w - e), V(sy0), U(r.x + r.w + bend), V(sy1), col,
+                 col, col, col, 0);
         }
     }
     evo_agc_layer_release(h);
@@ -848,6 +1286,36 @@ void rim(const Rect &r, float radius, float opacity)
 {
     if (!s_rim || opacity <= 0.f || r.w < 2 * radius || r.h < 2 * radius)
         return;
+    if (s_scene) {
+        /* PS VR2 room: the lit rim as a soft band just inside the edge, its
+         * light from above, ~2.5 px wide with ramps over an eye pixel each
+         * side: the texture's hairline, shrunk, flickered at the edges. */
+        static float ox[256], oy[256], onx[256], ony[256];
+        const float rad = std::max(1.f, std::min(radius, std::min(r.w, r.h) * 0.5f));
+        const int m = scene_outline(r, rad, ox, oy, onx, ony);
+        static Vertex vv[3 * 256];
+        static uint16_t ix[12 * 256];
+        int nv = 0, ni = 0;
+        const float off[3] = {0.4f, -1.0f, -2.8f};
+        for (int j = 0; j < 3; j++)
+            for (int i = 0; i < m; i++) {
+                const float lit = 0.35f + 0.65f * std::max(0.f, -ony[i]);   /* the top catches the light */
+                const uint32_t c = j == 1 ? premul(0xffffffffu, std::min(1.f, opacity * 0.55f * lit)) : 0u;
+                vv[nv++] = {ox[i] + onx[i] * off[j], oy[i] + ony[i] * off[j], c, 0.5f, 0.5f};
+            }
+        for (int j = 0; j < 2; j++)
+            for (int i = 0; i < m; i++) {
+                const int i2 = (i + 1) % m;
+                const uint16_t a = (uint16_t)(j * m + i), b = (uint16_t)(j * m + i2);
+                const uint16_t c = (uint16_t)((j + 1) * m + i), d = (uint16_t)((j + 1) * m + i2);
+                ix[ni++] = a, ix[ni++] = c, ix[ni++] = b;
+                ix[ni++] = b, ix[ni++] = c, ix[ni++] = d;
+            }
+        s_scene_fine = true;
+        draw_mesh(vv, nv, ix, ni, s_white, nullptr, 0);
+        s_scene_fine = false;
+        return;
+    }
     /* Nine slices: the texture's 64-pixel corners drawn at the panel's radius. */
     const float xs[4] = {r.x, r.x + radius, r.x + r.w - radius, r.x + r.w};
     const float ys[4] = {r.y, r.y + radius, r.y + r.h - radius, r.y + r.h};
@@ -906,7 +1374,9 @@ void shadow(const Rect &r, float radius, float blur, float opacity, float dy)
             n += 6;
         }
     (void)radius;
+    s_scene_shadow = true;   /* (PS VR2: it stays on what it falls on) */
     draw_mesh(v, 16, idx, n, s_shadow, nullptr, 0);
+    s_scene_shadow = false;
 }
 
 /* ---- text ------------------------------------------------------------------------ */
@@ -915,10 +1385,10 @@ namespace {
 
 struct TextKey {
     std::string s;
-    int weight, size10, maxw, lines, line_h10;
+    int weight, size10, maxw, lines, line_h10, scale100;
     bool operator==(const TextKey &o) const
     {
-        return weight == o.weight && size10 == o.size10 && maxw == o.maxw && lines == o.lines &&
+        return scale100 == o.scale100 && weight == o.weight && size10 == o.size10 && maxw == o.maxw && lines == o.lines &&
                line_h10 == o.line_h10 && s == o.s;
     }
 };
@@ -949,9 +1419,16 @@ ui_weight to_ui(Weight w)
     }
 }
 
+/* Text's raster scale: the panel's; in the PS VR2 room ~1.4 texels per eye
+ * pixel (66 degrees over 1920 px at ~22 px a degree is 0.77 eye px a UI px),
+ * where 2x the eye's pixels, filtered without mips, shimmered. */
+static float text_k() { return s_scene ? 1.1f : s_scale; }   /* (the room's: whatever the TV's resolution) */
+
 TextEntry &text_entry(const std::string &s, const TextStyle &st)
 {
-    TextKey key{s, (int)st.weight, (int)(st.size * 10), (int)st.max_w, st.max_lines, (int)(st.line_h * 10)};
+    const float tk = text_k();
+    TextKey key{s, (int)st.weight, (int)(st.size * 10), (int)st.max_w, st.max_lines, (int)(st.line_h * 10),
+                (int)(tk * 100)};
     auto it = s_text.find(key);
     if (it != s_text.end()) {
         /* No texture (the pool was full): rasterised again now and then, not every frame. */
@@ -963,8 +1440,8 @@ TextEntry &text_entry(const std::string &s, const TextStyle &st)
     }
     TextEntry e;
     e.used = e.made = s_frame;
-    /* Rasterised at panel resolution: 2x on a 4K panel. */
-    const float k = s_scale;
+    /* Rasterised at panel resolution: 2x on a 4K panel (less in the room). */
+    const float k = tk;
     const ui_weight w = to_ui(st.weight);
     const float size = st.size * k;
     float asc = 0, desc = 0;
@@ -1009,13 +1486,29 @@ TextEntry &text_entry(const std::string &s, const TextStyle &st)
 
 } // namespace
 
-float text_width(const std::string &s, const TextStyle &st)
+/* In the headset (22 px a degree) thin strokes shimmer as the head moves:
+ * every text is drawn one weight heavier there, same size, same layout. */
+static bool s_vr_look = false;
+static TextStyle look(const TextStyle &st)
 {
+    if (!s_vr_look || st.weight == Bold)
+        return st;
+    TextStyle s = st;
+    s.weight = (Weight)(st.weight + 1);
+    return s;
+}
+
+void set_vr_look(bool on) { s_vr_look = on; }
+
+float text_width(const std::string &s, const TextStyle &st_in)
+{
+    const TextStyle st = look(st_in);
     return s.empty() ? 0.f : text_entry(s, st).advance;
 }
 
-float text(float x, float baseline, const std::string &s, const TextStyle &st, uint32_t color, int align)
+float text(float x, float baseline, const std::string &s, const TextStyle &st_in, uint32_t color, int align)
 {
+    const TextStyle st = look(st_in);
     if (s.empty())
         return 0;
     TextEntry &e = text_entry(s, st);
@@ -1058,4 +1551,32 @@ void collect()
     }
 }
 
+void vr_lift(const Rect &r, float radius, float depth, float feather, unsigned key, bool glow, float opacity,
+             float below)
+{
+    /* the runtime measures the whole panel in 1920x1080 units */
+    const float k = s_scale / s_base, ox = s_ox / s_base, oy = s_oy / s_base;
+    evo_agc_vr_lift(r.x * k + ox, r.y * k + oy, r.w * k, r.h * k, below * k, radius * k, depth, feather * k,
+                    opacity * s_opacity, key, glow ? 1 : 0);
+}
+
+bool vr_world()
+{
+    if (s_scene) {   /* the screen's own room: the canvas stays clear for its bar and menus */
+        evo_agc_vr_clear_page();
+        return true;
+    }
+    return evo_agc_vr_capture_world() == 1;
+}
+
+unsigned vr_key(const std::string &s, unsigned salt)
+{
+    uint32_t h = 2166136261u ^ salt;
+    for (unsigned char c : s)
+        h = (h ^ c) * 16777619u;
+    return h ? h : 1u;
+}
+
 } // namespace gfx
+
+extern "C" void gfx_set_vr(int on) { gfx::set_vr_look(on != 0); }

@@ -20,6 +20,9 @@
 #include "nuvio_subs.h"
 #include "ui/screen.h"
 #include "ui/livetv.h"
+#include "jelly5_vr.h"
+#include "app/settings.h"
+#include "evo_agc_runtime.h"
 
 #include <algorithm>
 #include <cmath>
@@ -807,6 +810,12 @@ void PlayerUi::input_local(const nuvio_input_state &in, const NuvioStatus &st, s
             out.push_back({OsdCmd::Stop});
         return;
     }
+    if (m_vrfmt && !jelly5_vr_active()) {   /* the headset left VR with the panel open: it goes too */
+        m_vrfmt = false;
+        a_vrfmt.to(0.f);
+    }
+    if (jelly5_vr_active() && !m_music && (m_vrfmt || (p & NUVIO_BTN_L3)) && vr_format_input(p))
+        return;   /* in the headset L3 is the VR format, not the info panel */
     if ((p & NUVIO_BTN_L3) && !m_music) {   /* the playback info panel, on and off */
         m_stats = !m_stats;
         a_stats.to(m_stats ? 1.f : 0.f);
@@ -1027,6 +1036,7 @@ bool PlayerUi::wants_frame(const NuvioStatus &st)
                         a_toast.value != a_toast.target || a_error.value != a_error.target ||
                         a_flash.value > 0.f || m_ep_scroll.value != m_ep_scroll.target ||
                         a_stats.value != a_stats.target || a_ask.value != a_ask.target ||
+                        a_vrfmt.value != a_vrfmt.target ||
                         m_ch_scroll.value != m_ch_scroll.target;
     static double last_second = 0;
     const bool second = std::floor(st.now) != std::floor(last_second);
@@ -1249,8 +1259,12 @@ void PlayerUi::draw_controls(const NuvioStatus &st)
     const float a = smoothstep(a_controls.value);
     if (a <= 0.f)
         return;
-    gfx::fill_vgradient({0, 0, W, 240}, alpha(0x99000000u, a), 0x00000000u);
-    gfx::fill_vgradient({0, H - 420, W, 420}, 0x00000000u, alpha(0xe0000000u, a));
+    /* The darkening behind the text, on the TV. In the PS VR2 the menus are on a
+     * layer of their own over the film: a dark band would show as that layer. */
+    if (!jelly5_vr_active()) {
+        gfx::fill_vgradient({0, 0, W, 240}, alpha(0x99000000u, a), 0x00000000u);
+        gfx::fill_vgradient({0, H - 420, W, 420}, 0x00000000u, alpha(0xe0000000u, a));
+    }
 
     /* Top: the logo and the clock. */
     if (const gfx::Texture *logo = m_req->logo.empty() ? nullptr : art::get(m_req->logo, 800, 800)) {
@@ -1260,6 +1274,17 @@ void PlayerUi::draw_controls(const NuvioStatus &st)
     }
     if (m_req->prefs.show_clock)
         gfx::text(W - kPad, 104, clock_at(0), {gfx::SemiBold, 28}, alpha(kText2, a), 2);
+    if (jelly5_vr_active() && !m_music) {   /* PS VR2: where the film's view is changed */
+        /* top right, before the clock: top left is the film's logo */
+        const gfx::TextStyle ks{gfx::Bold, 20}, ls{gfx::Medium, 24};
+        const float kw = gfx::text_width("L3", ks) + 22;
+        const float lw = gfx::text_width(T("VR-format"), ls);
+        const float right = W - kPad - (m_req->prefs.show_clock ? gfx::text_width(clock_at(0), {gfx::SemiBold, 28}) + 36 : 0);
+        const float x0 = right - lw - 12 - kw;
+        gfx::fill({x0, 104 - 27, kw, 36}, alpha(0x33ffffffu, a), 18);
+        gfx::text(x0 + kw / 2, 104 - 2, "L3", ks, alpha(kText, a), 1);
+        gfx::text(x0 + kw + 12, 104, T("VR-format"), ls, alpha(kText2, a));
+    }
 
     if (m_live) {
         draw_live_info(st, a);
@@ -1397,7 +1422,17 @@ void PlayerUi::draw_loading(const NuvioStatus &st)
     if (a <= 0.f)
         return;
     gfx::push_opacity(a);
-    if (m_live) {
+    /* PS VR2: the menus' room stays while the film opens, its art on the far
+     * wall (the cinema comes with the first picture) */
+    const bool room = !m_live && gfx::vr_scene_begin();
+    if (room) {
+        gfx::vr_world();
+        vr_room_glow(m_req->backdrop_blurhash, 1.f);
+        gfx::vr_depth(-3.5f);
+        if (const gfx::Texture *t = art::get(m_req->backdrop, 1920, 1080))
+            gfx::image({-480, -270, 2880, 1620}, t, 0.92f, 0, true);
+        gfx::vr_depth(0.f);
+    } else if (m_live) {
         ui::draw_tuning(m_req->id, m_req->title, 1.f);   /* (the frame show_tuning put up, on) */
     } else {
         const gfx::Rect full{0, 0, W, H};
@@ -1415,10 +1450,12 @@ void PlayerUi::draw_loading(const NuvioStatus &st)
         const float da = std::min(1.f, (t - 2.f) / 0.5f);
         for (int i = 0; i < 3; i++) {
             const float pulse = 0.3f + 0.7f * (0.5f + 0.5f * std::sin(t * 5.f - i * 0.9f));
-            gfx::fill({W / 2 - 40 + i * 32, H - 160, 14, 14}, alpha(kText, da * pulse), 7);
+            gfx::fill({W / 2 - 40 + i * 32, room ? H / 2 + 200.f : H - 160.f, 14, 14}, alpha(kText, da * pulse), 7);
         }
         m_dirty = true;
     }
+    if (room)
+        gfx::vr_scene_end();
     gfx::pop_opacity();
 }
 
@@ -2325,6 +2362,12 @@ void PlayerUi::draw(const NuvioStatus &st)
 
     a_stats.step(dt, 12.f);
     draw_stats(st);
+    if (m_vrfmt && !jelly5_vr_active()) {   /* (also with no press to notice it) */
+        m_vrfmt = false;
+        a_vrfmt.to(0.f);
+    }
+    a_vrfmt.step(dt, 12.f);
+    draw_vr_format();
 
     if (a_toast.value > 0.01f && !m_toast.empty()) {
         const gfx::TextStyle ts{gfx::SemiBold, 22};
@@ -2504,5 +2547,99 @@ void PlayerUi::draw_live_info(const NuvioStatus &, float a)
     }
 }
 
+
+} // namespace ui
+
+namespace ui {
+
+/* PS VR2: how the film is shown in the headset, as its name and Jellyfin
+ * suggested it, changed here: a screen or a 180 / 360 sphere, one picture or
+ * two eyes side by side / over and under, and the eyes swapped. */
+bool PlayerUi::vr_format_input(uint32_t p)
+{
+    if (!m_vrfmt) {
+        m_vrfmt = true;
+        m_vr_row = 0;
+        a_vrfmt.to(1.f);
+        m_dirty = true;
+        return true;
+    }
+    if (p & (NUVIO_BTN_CIRCLE | NUVIO_BTN_L3)) {
+        m_vrfmt = false;
+        a_vrfmt.to(0.f);
+        m_dirty = true;
+        return true;
+    }
+    int proj = 0, stereo = 0, swap = 0;
+    evo_agc_vr_get_format(&proj, &stereo, &swap);
+    constexpr int rows = 6;
+    if (p & NUVIO_BTN_UP)
+        m_vr_row = (m_vr_row + rows - 1) % rows;
+    else if (p & NUVIO_BTN_DOWN)
+        m_vr_row = (m_vr_row + 1) % rows;
+    else if (p & (NUVIO_BTN_LEFT | NUVIO_BTN_RIGHT | NUVIO_BTN_CROSS)) {
+        const int step = (p & NUVIO_BTN_LEFT) ? 2 : 1;
+        if (m_vr_row == 0) {
+            const int i = (proj == 180 ? 1 : proj == 360 ? 2 : 0);
+            const int n = (i + step) % 3;
+            evo_agc_vr_set_projection(n == 1 ? 180 : n == 2 ? 360 : 0);
+        } else if (m_vr_row == 1) {
+            jelly5_vr_set_stereo((stereo + step) % 3);
+        } else if (m_vr_row == 2) {
+            evo_agc_vr_set_swap(!swap);
+        } else {   /* the viewer's own settings, kept */
+            settings::Local l = settings::get().local;
+            static const float k_film_deg[4] = {48.f, 64.f, 80.f, 96.f};
+            if (m_vr_row == 3) {
+                l.vr_ambilight = !l.vr_ambilight;
+                evo_agc_vr_set_ambilight(l.vr_ambilight ? 1 : 0);
+            } else if (m_vr_row == 4) {
+                l.vr_film_size = (l.vr_film_size + (step == 1 ? 1 : 3)) % 4;
+                evo_agc_vr_set_film_size(k_film_deg[l.vr_film_size]);
+            } else {
+                l.vr_curved = !l.vr_curved;
+                evo_agc_vr_set_curved(l.vr_curved ? 1 : 0);
+            }
+            settings::set_local(l);
+        }
+    } else {
+        return true;   /* the panel keeps the controller while it is open */
+    }
+    m_dirty = true;
+    return true;
+}
+
+void PlayerUi::draw_vr_format()
+{
+    const float a = a_vrfmt.value;
+    if (a <= 0.01f)
+        return;
+    int proj = 0, stereo = 0, swap = 0;
+    evo_agc_vr_get_format(&proj, &stereo, &swap);
+    const settings::Local &l = settings::get().local;
+    static const char *const k_sizes[4] = {"Liten", "Middels", "Stor", "Kino"};
+    constexpr int rows = 6;
+    const std::string labels[rows] = {T("Visning"), T("3D"), T("Bytt øyne"), T("Ambilight"), T("Skjermstørrelse"), T("Buet skjerm")};
+    const std::string values[rows] = {proj == 180 ? std::string("180\xC2\xB0") : proj == 360 ? std::string("360\xC2\xB0") : std::string(T("Lerret")),
+                                      stereo == 1 ? T("Side ved side") : stereo == 2 ? T("Over og under") : T("Av"),
+                                      swap ? T("På") : T("Av"),
+                                      l.vr_ambilight ? T("På") : T("Av"),
+                                      T(k_sizes[l.vr_film_size & 3]),
+                                      l.vr_curved ? T("På") : T("Av")};
+    const float w = 700, rh = 76, h = 150 + rows * rh;
+    const gfx::Rect pr{(W - w) / 2, (H - h) / 2 + (1.f - a) * 30, w, h};
+    gfx::push_opacity(a);
+    glass_panel(pr, 30, 1.f);
+    gfx::text(pr.x + 44, pr.y + 70, T("VR-format"), {gfx::Bold, 38}, kText);
+    for (int i = 0; i < rows; i++) {
+        const float y = pr.y + 100 + i * rh;
+        if (i == m_vr_row)
+            gfx::fill({pr.x + 24, y, pr.w - 48, rh - 8}, 0x26ffffffu, 18);
+        gfx::text(pr.x + 48, y + 46, labels[i], {gfx::SemiBold, 28, 260}, i == m_vr_row ? kText : kText2);
+        gfx::text(pr.x + pr.w - 48, y + 46, "\xE2\x80\xB9  " + values[i] + "  \xE2\x80\xBA", {gfx::SemiBold, 28, 360},
+                  i == m_vr_row ? kText : kText2, 2);
+    }
+    gfx::pop_opacity();
+}
 
 } // namespace ui

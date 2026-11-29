@@ -6,6 +6,7 @@
 #include "nuvio_input.h"
 
 #include "evo_boot_trace.h"
+#include "jelly5_vr.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -505,13 +506,37 @@ void nuvio_input_poll(nuvio_input_state *out)
     }
     memset(&pad, 0, sizeof pad);
     s_system_has_screen = -1;
-    if (s_pad >= 0 && scePadReadState(s_pad, &pad) == 0) {
+    const int pad_read = s_pad >= 0 && scePadReadState(s_pad, &pad) == 0;
+    if (pad_read) {
         remote_log_sample(REMOTE_SOURCES, (const unsigned char *)&pad);
         out->l2 = pad.analog[0] / 255.f;
         out->r2 = pad.analog[1] / 255.f;
         now_buttons = pad.buttons;
         if (s_follow)
             follow_triggers(pad.analog);
+    }
+    if (!pad_read)
+        pad.sticks[0] = pad.sticks[1] = 128;   /* nothing read: centred */
+    {   /* The PS VR2 Sense controllers act as one DualSense: their buttons, and
+         * whichever stick (the DualSense's or either Sense's) is pushed furthest
+         * steers like the left stick. */
+        uint32_t vr_buttons = 0;
+        uint8_t vs[4];
+        if (jelly5_vr_controllers(&vr_buttons, vs)) {
+            now_buttons |= vr_buttons;
+            for (int side = 0; side < 2; side++) {
+                const int dx = (int)vs[2 * side] - 128, dy = (int)vs[2 * side + 1] - 128;
+                const int px = (int)pad.sticks[0] - 128, py = (int)pad.sticks[1] - 128;
+                if (dx * dx + dy * dy > px * px + py * py) {
+                    pad.sticks[0] = vs[2 * side];
+                    pad.sticks[1] = vs[2 * side + 1];
+                }
+            }
+            if ((vr_buttons & NUVIO_BTN_L2) && out->l2 < 0.6f)
+                out->l2 = 0.6f;
+            if ((vr_buttons & NUVIO_BTN_R2) && out->r2 < 0.6f)
+                out->r2 = 0.6f;
+        }
         if (!(now_buttons & NUVIO_BTN_DPAD))
             now_buttons |= stick_dirs(&pad);
     }
@@ -612,4 +637,5 @@ void nuvio_input_poll(nuvio_input_state *out)
         out->held_for = dir && s_dir_since > 0.0 ? t - s_dir_since : 0.0;
     }
     s_last = now_buttons;
+    jelly5_vr_input(&out->pressed, out->held);   /* PS VR2: hold R3 */
 }

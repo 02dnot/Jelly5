@@ -666,7 +666,12 @@ void Detail::draw_top(float y0, float dt)
         if (const gfx::Texture *t = art::get(logo, 900, 900)) {
             const float iw = (float)gfx::texture_width(t), ih = (float)gfx::texture_height(t);
             const float k = std::min(800.f / iw, 210.f / ih);
-            gfx::image({kPad, title_bottom - ih * k, iw * k, ih * k}, t, art::fade(logo), 0, false);
+            const gfx::Rect lr{kPad, title_bottom - ih * k, iw * k, ih * k};
+            if (gfx::vr_scene())
+                gfx::vr_depth(0.16f);   /* PS VR2: the logo floats out in front */
+            gfx::image(lr, t, art::fade(logo), 0, false);
+            if (gfx::vr_scene())
+                gfx::vr_depth(0.04f);
         }
     } else {
         gfx::text(kPad, title_bottom - 20, it.name, {gfx::Bold, 84, 1500}, kText);
@@ -873,7 +878,7 @@ void Detail::draw_top(float y0, float dt)
 void Detail::draw_sections(float dt)
 {
     const float off = m_page.value;
-    const auto vis = [](float y, float h) { return y < gfx::H + 20 && y + h > -40; };
+    const auto vis = [](float y, float h) { return y < gfx::H + gfx::margin_y() + 20 && y + h > -40 - gfx::margin_y(); };
 
     /* Seasons: pills; the picked one is loaded after 250 ms of rest. */
     if (!m_view.seasons.empty()) {
@@ -948,7 +953,7 @@ void Detail::draw_sections(float dt)
                     if ((pass == 0) == focus)
                         continue;
                     const float x = kPad + i * (kEpW + kEpGap) - m_scroll[Episodes].value;
-                    if (x > gfx::W || x + kEpW < -40)
+                    if (x > gfx::W + gfx::margin_x() || x + kEpW < -40 - gfx::margin_x())
                         continue;
                     const float lift = m_lifts.step("ep" + e.id, focus, dt, &m_animating);
                     const float k = 1.f + 0.1f * lift;
@@ -991,7 +996,7 @@ void Detail::draw_sections(float dt)
                     if ((pass == 0) == focus)
                         continue;
                     const float x = kPad + i * (kSimW + kSimGap) - m_scroll[Extras].value;
-                    if (x > gfx::W || x + kSimW < -40)
+                    if (x > gfx::W + gfx::margin_x() || x + kSimW < -40 - gfx::margin_x())
                         continue;
                     const float lift = m_lifts.step("x" + e.id, focus, dt, &m_animating);
                     const float k = 1.f + 0.1f * lift, cy = y + 60;
@@ -1023,7 +1028,7 @@ void Detail::draw_sections(float dt)
             for (size_t i = 0; i < cast.size(); i++) {
                 const jf::Person &p = cast[i];
                 const float x = kPad + i * (kCastD + kCastGap) - m_scroll[Cast].value;
-                if (x > gfx::W || x + kCastD < -40)
+                if (x > gfx::W + gfx::margin_x() || x + kCastD < -40 - gfx::margin_x())
                     continue;
                 const bool focus = m_zone == Cast && (int)i == m_cast;
                 const float lift = m_lifts.step("cast" + p.id, focus, dt, &m_animating);
@@ -1062,7 +1067,7 @@ void Detail::draw_sections(float dt)
                     if ((pass == 0) == focus)
                         continue;
                     const float x = kPad + i * (kSimW + kSimGap) - m_scroll[Similar].value;
-                    if (x > gfx::W || x + kSimW < -40)
+                    if (x > gfx::W + gfx::margin_x() || x + kSimW < -40 - gfx::margin_x())
                         continue;
                     const float lift = m_lifts.step("sim" + s.id, focus, dt, &m_animating);
                     const float k = 1.f + 0.1f * lift;
@@ -1141,16 +1146,29 @@ void Detail::draw(double now, float dt)
     if (m_page.step(dt, 10.f))
         m_animating = true;
 
-    const gfx::Rect full{0, 0, gfx::W, gfx::H};
+    /* PS VR2: the page as a room of its own: the backdrop far behind and all
+     * round, the page's text a little out, the logo further. */
+    const bool vr = gfx::vr_scene_begin();
+    if (vr)
+        gfx::vr_depth(-3.5f);
+    const gfx::Rect full = vr ? gfx::Rect{-480, -270, 2880, 1620} : gfx::canvas();   /* (PS VR2: the room's art) */
+    vr_room_glow(it.backdrop_blurhash, 1.f);
     gfx::fill(full, kBg);
     art::draw(full, m_client.image_url(it.backdrop_owner, "Backdrop", it.backdrop_tag, 1920), it.backdrop_blurhash,
               1920, 1080, 0, 1.f, kBg);
-    gfx::fill_hgradient({0, 0, 576, gfx::H}, alpha(kBg, 0.92f), alpha(kBg, 0.72f));
-    gfx::fill_hgradient({576, 0, 538, gfx::H}, alpha(kBg, 0.72f), alpha(kBg, 0.2f));
-    gfx::fill_hgradient({1114, 0, 326, gfx::H}, alpha(kBg, 0.2f), alpha(kBg, 0.f));
-    gfx::fill_vgradient({0, 486, gfx::W, 356}, alpha(kBg, 0.f), alpha(kBg, 0.85f));
-    gfx::fill_vgradient({0, 842, gfx::W, 238}, alpha(kBg, 0.85f), kBg);
-    gfx::fill(full, alpha(kBg, std::min(0.55f, m_page.value / 700.f)));
+    if (vr) {   /* dimmed (more as the page scrolls), darker low down */
+        if (m_page.value > 1.f)   /* scrolled down: the art behind dims (one pass, darkened by the room too) */
+            gfx::fill(full, alpha(kBg, std::min(0.3f, m_page.value / 1000.f)));
+        gfx::vr_world();
+        gfx::vr_depth(0.04f);
+    } else if (!gfx::vr_world()) {   /* PS VR2: the backdrop is the world behind; the page floats */
+        gfx::fill_hgradient({0, 0, 576, gfx::H}, alpha(kBg, 0.92f), alpha(kBg, 0.72f));
+        gfx::fill_hgradient({576, 0, 538, gfx::H}, alpha(kBg, 0.72f), alpha(kBg, 0.2f));
+        gfx::fill_hgradient({1114, 0, 326, gfx::H}, alpha(kBg, 0.2f), alpha(kBg, 0.f));
+        gfx::fill_vgradient({0, 486, gfx::W, 356}, alpha(kBg, 0.f), alpha(kBg, 0.85f));
+        gfx::fill_vgradient({0, 842, gfx::W, 238}, alpha(kBg, 0.85f), kBg);
+        gfx::fill(full, alpha(kBg, std::min(0.55f, m_page.value / 700.f)));
+    }
 
     /* The text waits for the details (and the logo) so nothing is swapped in
      * front of the viewer; at most 0.6 s, then it fades in as one. */
@@ -1164,6 +1182,8 @@ void Detail::draw(double now, float dt)
     draw_top(-m_page.value, dt);
     draw_sections(dt);
     gfx::pop_opacity();
+    if (vr)
+        gfx::vr_scene_end();   /* notes, the options and sheets on the canvas, in front */
     m_note_a.to(now - m_note_at < 4.0 ? 1.f : 0.f);
     if (m_note_a.step(dt, 10.f) || m_note_a.target > 0)
         m_animating = true;

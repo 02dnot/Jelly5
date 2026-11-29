@@ -101,6 +101,8 @@ int sceAudioOutOpen(int userId, int type, int index, unsigned int len, unsigned 
 extern "C" char nuvio_vdec_conf[512];   /* test switches, see evo_vdec_native.c */
 #endif
 int sceAudioOutClose(int handle);
+extern "C" int jelly5_vr_active(void);   /* Jelly5: PS VR2 */
+extern "C" void evo_vr_audio_reset(void);
 }
 
 #include <cstdio>
@@ -125,6 +127,7 @@ extern volatile double resume_base_anchor_pending;   /* evo_audio_out.c */
 extern double requested_resume_seek_pos;
 extern char current_media_path[768];
 extern int evo_audio_channels;
+extern "C" int evo_audio_spatial;   /* Jelly5: PS VR2 */
 /* Start-of-stream pre-buffer hold - see the note in Bridge.cpp. */
 extern volatile int pb_prebuffer_hold;
 extern volatile int pb_scrub_hold;
@@ -1188,7 +1191,10 @@ bool PlaybackController::startPlaybackSource(const PlaybackSource& source,
                      * episode in Dolby Digital (Plus) or DTS the TV or receiver takes:
                      * a stereo S16 carrier port, nothing decoded here. Music stays PCM. */
                     jelly5_bs_settle();   /* right after a bitstream: the receiver's switch */
-                    if (video_stream_index >= 0) {
+                    /* Jelly5: in the PS VR2 the system plays a stereo port in the headset;
+                     * a bitstream or a surround port goes out over HDMI to the TV. */
+                    const bool vr = jelly5_vr_active() != 0;
+                    if (video_stream_index >= 0 && !vr) {
                         handle = jelly5_bs_open(aStream->codecpar->codec_id, aStream->codecpar->profile,
                                                 aStream->codecpar->sample_rate, chCount);
                         if (handle >= 1) {
@@ -1197,7 +1203,7 @@ bool PlaybackController::startPlaybackSource(const PlaybackSource& source,
                             evo_audio_set_speed(1.0f);   /* a speed left from the last item: not for a bitstream */
                         }
                     }
-                    if (handle < 1 && chCount > 2) {
+                    if (handle < 1 && chCount > 2 && !vr) {
                         handle = s16_only ? -1
                                           : sceAudioOutOpen(0xFF, 0, 0, AUDIO_BLOCK_SAMPLES, 48000,
                                                             5 /* FLOAT_8CH */);
@@ -1228,8 +1234,18 @@ bool PlaybackController::startPlaybackSource(const PlaybackSource& source,
                             evo_audio_port_float = 0;
                         }
                     }
-                    evo_bt("PlaybackController: audio port %dch %s (handle %d)", evo_audio_channels,
-                           evo_audio_port_float ? "float32" : "s16", handle);
+                    /* Jelly5: PS VR2 spatial sound. The source's channels stay in the
+                     * queue (5.1 / 7.1 as 8, the rest as 2) and are rendered to this
+                     * stereo port for the head, as virtual speakers round the screen. */
+                    evo_audio_spatial = 0;
+                    if (vr && handle >= 1) {
+                        evo_audio_channels = chCount > 2 ? 8 : 2;
+                        evo_audio_spatial = 1;
+                        evo_vr_audio_reset();
+                    }
+                    evo_bt("PlaybackController: audio port %dch %s (handle %d)%s", evo_audio_channels,
+                           evo_audio_port_float ? "float32" : "s16", handle,
+                           evo_audio_spatial ? ", PS VR2 spatial" : "");
 
                     audio_handle = handle;
 

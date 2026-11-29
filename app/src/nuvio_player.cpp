@@ -46,6 +46,7 @@
 #include "evo_thread.h"
 #include "evo_vdec.h"
 #include "pp_playback.h"
+#include "jelly5_vr.h"
 
 #include "cJSON.h"
 
@@ -453,7 +454,7 @@ void update_hdr(bool playing)
     static int s_want = 0;
     static bool s_refused = false;
     const int trc = evo_agc_runtime_last_video_trc();
-    const int want = (playing && (trc == 16 || trc == 18)) ? 1 : 0;
+    const int want = (playing && !jelly5_vr_active() && (trc == 16 || trc == 18)) ? 1 : 0;   /* the headset is SDR */
     if (!playing)
         s_refused = false;
     if (want == s_want || (want && s_refused))
@@ -1233,6 +1234,17 @@ static bool connection_dropped(Session &s, double now, bool keep_pos = false)
 }
 
 
+/* PS VR2: a failed start's reason for the viewer (the details are in the log). */
+static std::string vr_reason_text(const char *why)
+{
+    const char *code = nullptr;
+    switch (jelly5_vr_reason_kind(why, &code)) {
+    case 1: return T("Ingen PS VR2 er koblet til");
+    case 2: return T("Ikke nok minne");
+    default: return T("Hodesettet svarte ikke") + (code ? " (" + std::string(code, strnlen(code, 10)) + ")" : std::string());
+    }
+}
+
 extern "C" void nuvio_player_run(const char *json)
 {
     const std::atomic<bool> *const stop = s_stop;
@@ -1267,6 +1279,13 @@ extern "C" void nuvio_player_run(const char *json)
     if (!headless)
         nuvio_input_open(s_user_id);
     nuvio_control_set_playing(1);
+    /* in the headset: the big screen, the lights down - for a film the viewer
+     * watches, not music or a theme behind the menus */
+    const bool vr_cinema = !headless && s.req.item_type != "audio";
+    bool vr_cinema_on = false;   /* from the first picture: while it opens, the room with its art */
+    jelly5_vr_take_worn_change(nullptr);   /* (a change from before the film, in the menus, is not this film's) */
+    bool vr_paused = false;   /* this film was paused by the headset coming off */
+    int vr_pause_settle = 0;  /* polls until that pause shows (it may take a moment) */
     nuvio_subs_close();
     nuvio_subs_set_style(&s.req.prefs.style);
     nuvio_subs_set_delay_ms(0);
@@ -1321,6 +1340,16 @@ extern "C" void nuvio_player_run(const char *json)
         const double now = now_s();
         s.st.now = now;
         cmds.clear();
+        if (!headless) {   /* PS VR2 on or off during the film (R3, the headset on or off): said here */
+            const char *why = "";
+            const int ev = jelly5_vr_take_event(&why);
+            if (ev == 1)
+                s_osd.toast(T("PS VR2: sett på hodesettet"), now);
+            else if (ev == 2)
+                s_osd.toast(T("PS VR2: av"), now);
+            else if (ev == 3)
+                s_osd.toast(T("PS VR2 kunne ikke starte") + std::string("\n") + vr_reason_text(why), now);
+        }
 
         /* Background open / audio switch finished? */
         if (s.job.running && s.job.done) {
@@ -1385,6 +1414,8 @@ extern "C" void nuvio_player_run(const char *json)
             std::memset(&in, 0, sizeof in);   /* the app has the controller */
         else
             nuvio_input_poll(&in);
+        if (!headless)
+            jelly5_vr_auto(settings::get().local.vr_auto ? 1 : 0);   /* the headset on: VR, off: the TV */
         if (nuvio_control_take_stop() || nuvio_control_quit_requested() || (stop && *stop)) {
             if (s.job.running && !s.opened) {
                 s.cancel = true;
@@ -1403,6 +1434,25 @@ extern "C" void nuvio_player_run(const char *json)
             if (active)
                 seen_active = true;
             s.st.paused = s_pb->isPaused();
+            if (vr_cinema) {   /* PS VR2: the headset off the head pauses the film; on again, what
+                                * that paused plays on (a pause of the viewer's own stays) */
+                if (vr_pause_settle > 0)
+                    vr_pause_settle--;
+                else if (vr_paused && !s.st.paused)
+                    vr_paused = false;   /* the viewer played it on meanwhile: theirs from now */
+                int worn = 1;
+                if (jelly5_vr_take_worn_change(&worn)) {
+                    if (!worn && !s.st.paused && !s.req.live) {
+                        s_pb->togglePause();
+                        vr_paused = true;
+                        vr_pause_settle = 60;
+                    } else if (worn && vr_paused) {
+                        if (s_pb->isPaused())
+                            s_pb->togglePause();
+                        vr_paused = false;
+                    }
+                }
+            }
             s.st.position = s_pb->getPositionSeconds();
             s.st.duration = s_pb->getDurationSeconds();
             int vq = 0, aq = 0, ab = 0;
@@ -1594,7 +1644,15 @@ extern "C" void nuvio_player_run(const char *json)
          * interface. (A per-buffer "stale" check redrew the same picture on every
          * pass - its pts were never recorded - so each frame was drawn about twice.)
          * The last flipped buffer stays on screen in between. */
-        if (new_frame || sub_changed || osd_changed) {
+        if (new_frame || sub_changed || osd_changed || jelly5_vr_active()) {
+            if (vr_cinema && !vr_cinema_on && (s.st.started || !s.st.error.empty())) {
+                jelly5_vr_set_cinema(1);
+                vr_cinema_on = true;
+                if (jelly5_vr_active())
+                    s_osd.loading_gone();
+            }
+            jelly5_vr_shot_label(vr_cinema && !vr_cinema_on ? "player_opening" : "player");
+            jelly5_vr_begin_frame();
             evo_agc_runtime_frame_begin();
             evo_agc_runtime_clear_black();
             if (have) {
@@ -1605,6 +1663,8 @@ extern "C" void nuvio_player_run(const char *json)
                                  video_pixel_aspect(), (int)s_pb->getViewMode(), f.ten_bit,
                                  f.color_trc, is_direct, pts);
                 s.last_pts = pts;
+                if (f.disp_h)   /* PS VR2: where the picture sits, for a 180 film's dome */
+                    evo_agc_vr_set_video_aspect((float)f.disp_w * video_pixel_aspect() / (float)f.disp_h);
                 /* The upscaler went over the GPU's time and stepped down (once per step). */
                 const int capped = evo_agc_upscale_take_downgrade();
                 if (capped >= 0)
@@ -1613,8 +1673,11 @@ extern "C" void nuvio_player_run(const char *json)
                                                                   : T("Oppskalering er slått av: GPU-en rakk det ikke"),
                                 now);
             }
+            if (!vr_cinema || vr_cinema_on)
+                evo_agc_vr_capture_video();   /* PS VR2: the film apart from subtitles and menus */
             if (have && (nuvio_subs_visible() || sub_changed))
                 evo_agc_composite_overlay(0, s_sub_canvas.px, CW, CH, sub_changed ? 1 : 0, 1.0f);
+            evo_agc_vr_set_controls(s_osd.controls_shown() ? 1 : 0);
             gfx::begin_overlay();
             s_osd.draw(s.st);
             gfx::end_overlay();   /* also frees what art::tick evicted, the OSD's old text */
@@ -1654,6 +1717,9 @@ extern "C" void nuvio_player_run(const char *json)
     }
 
     /* ---- leave ---- */
+    evo_agc_vr_set_controls(0);
+    if (vr_cinema)
+        jelly5_vr_set_cinema(0);
     s_session++;
     finish_job(s.job);
     /* Left while a dropped stream waits to retry: the engine was stopped (its

@@ -119,6 +119,25 @@ void Drop::draw(float dt, float a, bool *animating, float radius)
     const float cx = m_ox + m_x + m_w / 2, cy = m_oy + m_y + m_h / 2;
     m_drawn = {cx - w / 2, cy - hh / 2, w, hh};
     glass_panel(m_drawn, radius < 0 ? std::min(w, hh) / 2 : radius * grow, a, false, 1.f);
+    /* PS VR2: the drop and what rides on it a little out of the screen, popping
+     * out again on each move */
+    gfx::vr_lift(m_drawn, radius < 0 ? std::min(w, hh) / 2 : radius * grow, 0.045f, 1.5f,
+                 (unsigned)(uintptr_t)this * 31u + (unsigned)m_key, false, a);   /* (its label is on it) */
+}
+
+void vr_room_glow(const std::string &blurhash, float opacity)
+{
+    if (!gfx::vr_scene() || blurhash.empty() || opacity <= 0.01f)
+        return;
+    const gfx::Texture *t = art::blurhash(blurhash);
+    if (!t)
+        return;
+    gfx::vr_room_art(t, {-480, -270, 2880, 1620}, opacity);   /* what the room's glass frosts */
+    const float d = gfx::vr_depth_now();
+    gfx::vr_depth(-7.f);
+    /* ~185 degrees by ~100, thinning out to nothing well inside that */
+    gfx::image({-1740, -960, 5400, 3000}, t, 0.55f * opacity, 0, true);
+    gfx::vr_depth(d);
 }
 
 void glass_panel(const gfx::Rect &r, float radius, float a, bool shadow, float lift)
@@ -396,6 +415,8 @@ void draw_poster(jf::Client &c, const jf::Item &it, const gfx::Rect &base, float
     const gfx::Rect r{base.x - base.w * (k - 1) / 2, base.y - base.h * (k - 1) / 2, base.w * k, base.h * k};
     if (lift > 0.01f)
         gfx::shadow(r, 14 * k, 26, 0.3f * lift * opacity, 10 * lift);
+    /* PS VR2: every poster floats off the page, the focused one far out */
+    gfx::vr_lift(r, 14 * k, 0.05f + 0.17f * lift, 1.5f, gfx::vr_key(it.id), lift > 0.5f, opacity, 72);
     /* Without a BlurHash (Seerr's titles; the server's on Emby): glass, the picture
      * fading in over it, and where none is to come its name on the glass. */
     const std::string url = it.external() ? it.ext.poster : poster_url(c, it, 480);
@@ -575,7 +596,7 @@ void Ambient::draw(float dt, float dim, bool *animating)
         }
         m_mix.to(1.f);
     }
-    const gfx::Rect full{0, 0, gfx::W, gfx::H};
+    const gfx::Rect full = gfx::canvas();   /* (PS VR2: past the canvas's edges too) */
     gfx::fill(full, kBg);
     if (const gfx::Texture *t = art::blurhash(m_cur))
         gfx::image(full, t, 1.f, 0, true);
@@ -591,6 +612,7 @@ void Ambient::draw(float dt, float dim, bool *animating)
             gfx::image(full, t, smoothstep(m_mix.value), 0, true);
     }
     gfx::fill(full, alpha(kBg, dim));
+    gfx::vr_world();   /* PS VR2: the page floats */
 }
 
 } // namespace ui

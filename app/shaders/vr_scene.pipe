@@ -1,0 +1,130 @@
+; Jelly5 — Jellyfin for PS5
+; SPDX-License-Identifier: GPL-3.0-or-later
+;
+; vr_scene - a PS VR2 screen's objects in the room, for one eye.
+;
+; The vertices are the UI's own (panel units 0..1, colour, uv), the same for
+; both eyes; this stage puts each on the sphere round the head the menus are
+; drawn on (its angles from the panel point, its radius from the draw's
+; depth), moves it into the eye (its position, its view rows) and projects it
+; with the lens's tangents - what the runtime did per vertex on the CPU
+; (vr_scene_draw + vr_to_ndc), now with a true clip-space w: the picture is
+; mapped perspective-correct and triangles are clipped at the eye.
+;
+; Resources and vertex layout as ui_screen_2d (EVO Player's, GPL-3.0): the
+; runtime binds both the same way.
+;
+; Built by tools/shaders/build.sh (amdllpc, gfx1013) into
+; app/engine/shaders/agc/vr_scene_pipe.h.
+
+[Version]
+version = 65
+
+[VsGlsl]
+#version 450
+
+layout(location = 0) in vec2 in_position;   /* the panel point, 0..1 */
+layout(location = 1) in vec4 in_color;
+layout(location = 2) in vec2 in_uv;
+
+layout(set = 0, binding = 0, std140) uniform SceneConstants {
+    vec4 row0;     /* the eye's view rows (room -> eye) */
+    vec4 row1;
+    vec4 row2;
+    vec4 eye;      /* xyz: the eye in the room; w: the draw's radius scale ((r - depth) / r) */
+    vec4 tan;      /* the lens's tangents: out, in, up, down */
+    vec4 screen;   /* x: radius, y: half the panel's angular width, z: its centre's height (angle), w: its angular height */
+} s;
+
+layout(location = 0) out vec2 out_uv;
+layout(location = 1) out vec4 out_color;
+
+void main() {
+    float th = (in_position.x - 0.5) * 2.0 * s.screen.y;
+    float ph = s.screen.z + (0.5 - in_position.y) * s.screen.w;
+    float rr = s.screen.x * s.eye.w;
+    float cp = cos(ph) * rr;
+    vec3 p = vec3(cp * sin(th), rr * sin(ph), -cp * cos(th)) - s.eye.xyz;
+    float ex = dot(s.row0.xyz, p), ey = dot(s.row1.xyz, p), ez = dot(s.row2.xyz, p);
+    float w = -ez;
+    /* vr_to_ndc's nx = 2 (ex / w + t0) / (t0 + t1) - 1, times w (likewise y) */
+    float cx = 2.0 * (ex + s.tan.x * w) / (s.tan.x + s.tan.y) - w;
+    float cy = 2.0 * (ey + s.tan.w * w) / (s.tan.z + s.tan.w) - w;
+    gl_Position = vec4(cx, cy, 0.5 * w, w);
+    out_uv = in_uv;
+    out_color = in_color;
+}
+
+[VsInfo]
+entryPoint = main
+
+[FsGlsl]
+#version 450
+
+layout(set = 1, binding = 0) uniform sampler2D image;
+
+layout(location = 0) in vec2 in_uv;
+layout(location = 1) in vec4 in_color;
+
+layout(location = 0) out vec4 out_color;
+
+void main() {
+    out_color = texture(image, in_uv) * in_color;   /* premultiplied, as the UI's */
+}
+
+[FsInfo]
+entryPoint = main
+
+[ResourceMapping]
+; As ui_screen_2d: visibility 2 = vertex stage, 64 = fragment stage.
+; node[0]: VS user dword 0 -> table holding the SceneConstants buffer (V#, 4 dwords)
+; node[1]: VS user dword 1 -> the vertex buffer table (IndirectUserDataVaPtr)
+; node[2]: FS user dword 0 -> table holding the combined image+sampler (12 dwords)
+userDataNode[0].visibility = 2
+userDataNode[0].type = DescriptorTableVaPtr
+userDataNode[0].offsetInDwords = 0
+userDataNode[0].sizeInDwords = 1
+userDataNode[0].next[0].type = DescriptorConstBuffer
+userDataNode[0].next[0].offsetInDwords = 0
+userDataNode[0].next[0].sizeInDwords = 4
+userDataNode[0].next[0].set = 0
+userDataNode[0].next[0].binding = 0
+userDataNode[1].visibility = 2
+userDataNode[1].type = IndirectUserDataVaPtr
+userDataNode[1].offsetInDwords = 1
+userDataNode[1].sizeInDwords = 1
+userDataNode[1].indirectUserDataCount = 1
+userDataNode[2].visibility = 64
+userDataNode[2].type = DescriptorTableVaPtr
+userDataNode[2].offsetInDwords = 0
+userDataNode[2].sizeInDwords = 1
+userDataNode[2].next[0].type = DescriptorCombinedTexture
+userDataNode[2].next[0].offsetInDwords = 0
+userDataNode[2].next[0].sizeInDwords = 12
+userDataNode[2].next[0].set = 1
+userDataNode[2].next[0].binding = 0
+
+[GraphicsPipelineState]
+topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
+nggState.enableNgg = 1
+nggState.enableGsUse = 0
+colorBuffer[0].format = VK_FORMAT_R8G8B8A8_UNORM
+colorBuffer[0].channelWriteMask = 15
+colorBuffer[0].blendEnable = 0
+
+[VertexInputState]
+binding[0].binding = 0
+binding[0].stride = 20
+binding[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX
+attribute[0].location = 0
+attribute[0].binding = 0
+attribute[0].format = VK_FORMAT_R32G32_SFLOAT
+attribute[0].offset = 0
+attribute[1].location = 1
+attribute[1].binding = 0
+attribute[1].format = VK_FORMAT_R8G8B8A8_UNORM
+attribute[1].offset = 8
+attribute[2].location = 2
+attribute[2].binding = 0
+attribute[2].format = VK_FORMAT_R32G32_SFLOAT
+attribute[2].offset = 12

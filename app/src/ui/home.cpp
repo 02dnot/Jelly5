@@ -442,12 +442,31 @@ void Home::draw_backdrop(float dt)
         }
     }
 
-    const gfx::Rect full{0, 0, gfx::W, gfx::H};
-    gfx::fill(full, kBg);
+    /* PS VR2: the room's art, half as big again as the canvas (bigger blows a
+     * face up past recognising); the TV: the canvas */
+    const gfx::Rect full = gfx::vr_scene() ? gfx::Rect{-480, -270, 2880, 1620} : gfx::canvas();
+    /* Each layer's share of the picture: its own fade, less what the layers
+     * over it cover. (PS VR2: the layers are added up by these, so where the
+     * art thins out at its edges no older picture shows through.) */
+    float share[8] = {0};
+    {
+        float above = 1.f;
+        for (size_t i = m_bd.size(); i-- > 0 && i < 8;) {
+            const float a = i == 0 ? 1.f : smoothstep(m_bd[i].mix.value);
+            share[i] = a * above;
+            above *= 1.f - a;
+        }
+    }
+    const bool room = gfx::vr_scene();
+    for (size_t i = 0; i < m_bd.size() && i < 8; i++)   /* PS VR2: the room takes the title's colours */
+        vr_room_glow(m_bd[i].hash, share[i]);
+    gfx::fill(full, room ? 0xff000000u : kBg);   /* (the room: the hole the layers are added into) */
     if (!m_bd.empty() && m_now - m_bd.back().since < 30.0)
         m_animating = true;   /* the drift moves */
+    if (room)
+        gfx::vr_additive(true);
     for (size_t i = 0; i < m_bd.size(); i++) {
-        const float a = i == 0 ? 1.f : smoothstep(m_bd[i].mix.value);
+        const float a = room ? (i < 8 ? share[i] : 0.f) : i == 0 ? 1.f : smoothstep(m_bd[i].mix.value);
         if (a <= 0.f)
             continue;
         const bool colour = m_bd[i].url.compare(0, 7, "colour:") == 0;
@@ -457,6 +476,14 @@ void Home::draw_backdrop(float dt)
             if (const gfx::Texture *ph = art::blurhash(m_bd[i].hash))
                 gfx::image(full, ph, a, 0, true);
     }
+    if (room)
+        gfx::vr_additive(false);
+    if (gfx::vr_scene()) {   /* PS VR2: the art as the room, dimmed, darker low down where the rows are */
+        gfx::vr_world();   /* (darkened where it is, and faded out, by the room) */
+        return;
+    }
+    if (gfx::vr_world())   /* PS VR2: this art is the world behind; the rest floats */
+        return;
 
     /* A channel focused: what airs on it is behind the info in a picture that often
      * spells out its own title. Dimmed, so the two never read over each other. */
@@ -679,7 +706,7 @@ void Home::draw_rows(float dt)
             a = std::max(0.f, 1.f + rel * 1.6f);   /* rows above fade out */
         if (a <= 0.f)
             continue;
-        if (ry > gfx::H + 40) {   /* below: the next two rows' first cards are fetched ahead */
+        if (ry > gfx::H + gfx::margin_y() + 40) {   /* below: the next two rows' first cards are fetched ahead */
             if (++below <= 2)
                 for (size_t i = 0; i < row.items.size() && i < 8; i++)
                     prefetch_card(row.items[i], poster);
@@ -704,11 +731,11 @@ void Home::draw_rows(float dt)
         int ahead = 0;
         for (size_t i = 0; i < row.items.size(); i++) {
             const float cx = kPad + (float)i * (cw + kCardGap) - m_scroll[r].value;
-            if (cx > gfx::W + 20 && ahead < 6) {   /* the next cards to the right, fetched ahead */
+            if (cx > gfx::W + gfx::margin_x() + 20 && ahead < 6) {   /* the next cards to the right, fetched ahead */
                 ahead++;
                 prefetch_card(row.items[i], poster);
             }
-            if (cx > gfx::W + 20 || cx + cw < -60)
+            if (cx > gfx::W + gfx::margin_x() + 20 || cx + cw < -gfx::margin_x() - 60)
                 continue;
             const jf::Item &it = row.items[i];
             const bool focused = m_focused && (int)r == m_row && (int)i == col;
@@ -727,6 +754,8 @@ void Home::draw_rows(float dt)
             const float k = 1.f + 0.1f * lift.value;
             const gfx::Rect cr{cx - cw * (k - 1) / 2, cy - ch * (k - 1) / 2, cw * k, ch * k};
             draw_card_art(it, cr, kCardR * k, a);
+            /* PS VR2: every card floats off the page */
+            gfx::vr_lift(cr, kCardR * k, 0.05f + 0.17f * lift.value, 1.5f, gfx::vr_key(it.id, (unsigned)r), false, a);
             if (it.played_percent > 0 && it.played_percent < 100) {
                 gfx::fill({cr.x + 18, cr.y + cr.h - 22, cr.w - 36, 6}, alpha(0x47ffffffu, a), 3);
                 gfx::fill({cr.x + 18, cr.y + cr.h - 22, (cr.w - 36) * (float)(it.played_percent / 100), 6},
@@ -735,7 +764,7 @@ void Home::draw_rows(float dt)
         }
         for (int i = 0; i < coming; i++) {
             const float cx = kPad + (float)(row.items.size() + i) * (cw + kCardGap) - m_scroll[r].value;
-            if (cx > gfx::W + 20)
+            if (cx > gfx::W + gfx::margin_x() + 20)
                 break;
             draw_glass_placeholder({cx, cy, cw, ch}, kCardR, a * (1.f - 0.3f * i));
         }
@@ -757,6 +786,7 @@ void Home::draw_rows(float dt)
             }
             gfx::shadow(cr, kCardR * k, 26, 0.3f * lift.value * a, 10 * lift.value);
             draw_card_art(it, cr, kCardR * k, a);
+            gfx::vr_lift(cr, kCardR * k, 0.05f + 0.17f * lift.value, 1.5f, gfx::vr_key(it.id, (unsigned)r), true, a, 80);
             m_card = {cr, card_url(it), it.thumb_blurhash.empty() ? it.backdrop_blurhash : it.thumb_blurhash,
                       kCardR * k};
             m_has_card = true;
@@ -807,7 +837,14 @@ void Home::draw(double now, float dt)
         m_focus_changed = now;
     }
 
+    /* PS VR2: Home as a room of its own: the backdrop far behind and all round,
+     * the title's info a little out, the rows wrapping round the viewer. */
+    const bool vr = gfx::vr_scene_begin();
+    if (vr)
+        gfx::vr_depth(-3.5f);
     draw_backdrop(dt);
+    if (vr)
+        gfx::vr_depth(0.06f);
 
     /* Info panel: settle 120 ms on a title, then fade the new one in. */
     const jf::Item *f = focused_item();
@@ -841,7 +878,11 @@ void Home::draw(double now, float dt)
         draw_info(*shown, bottom, m_row < 0, m_info_alpha.value);
     }
 
+    if (vr)
+        gfx::vr_depth(0.f);
     draw_rows(dt);
+    if (vr)
+        gfx::vr_scene_end();   /* the options sheet on the canvas, in front */
     m_menu.draw(dt, &m_animating);
 
     if (art::animating())

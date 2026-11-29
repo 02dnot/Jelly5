@@ -119,6 +119,16 @@ void load_local()
             s_all.local.buffer_s = c;
     if (const cJSON *hz = cJSON_GetObjectItemCaseSensitive(j, "refresh120"))
         s_all.local.refresh_120 = cJSON_IsTrue(hz);
+    if (const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "vrAmbilight"))
+        s_all.local.vr_ambilight = cJSON_IsTrue(v);
+    if (const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "vrFilmSize"))
+        s_all.local.vr_film_size = std::clamp(jf::to_int<int>(cJSON_GetNumberValue(v)), 0, 3);
+    if (const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "vrCurved"))
+        s_all.local.vr_curved = cJSON_IsTrue(v);
+    if (const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "vrAuto"))
+        s_all.local.vr_auto = cJSON_IsTrue(v);
+    if (const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "vrSoftness"))
+        s_all.local.vr_softness = std::clamp(jf::to_int<int>(cJSON_GetNumberValue(v)), 0, 2);
     if (const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "homePosters"))
         s_all.local.home_posters = cJSON_IsTrue(v);
     if (const cJSON *st = cJSON_GetObjectItemCaseSensitive(j, "subtitles")) {
@@ -173,6 +183,11 @@ void set_local(const Local &l)
     cJSON_AddNumberToObject(j, "stillWatching", l.still_watching);
     cJSON_AddNumberToObject(j, "language", l.language);
     cJSON_AddBoolToObject(j, "refresh120", l.refresh_120);
+    cJSON_AddBoolToObject(j, "vrAmbilight", l.vr_ambilight);
+    cJSON_AddNumberToObject(j, "vrSoftness", l.vr_softness);
+    cJSON_AddBoolToObject(j, "vrAuto", l.vr_auto);
+    cJSON_AddNumberToObject(j, "vrFilmSize", l.vr_film_size);
+    cJSON_AddBoolToObject(j, "vrCurved", l.vr_curved);
     cJSON_AddBoolToObject(j, "homePosters", l.home_posters);
     cJSON_AddNumberToObject(j, "upscale", l.upscale);
     cJSON_AddNumberToObject(j, "bufferSeconds", l.buffer_s);

@@ -379,7 +379,7 @@ void SeerrDetail::draw(double now, float dt)
     const int status = this->status();
 
     /* Backdrop and scrims, as the library's page. */
-    const gfx::Rect full{0, 0, gfx::W, gfx::H};
+    const gfx::Rect full = gfx::canvas();   /* (PS VR2: past the canvas's edges too) */
     gfx::fill(full, kBg);
     /* The page's own backdrop at full size (the screen is 4K; w1280 was three times
      * enlarged); the row's lighter one until the details come. */
@@ -392,11 +392,13 @@ void SeerrDetail::draw(double now, float dt)
         draw_title_card(full, "", m_item.ext.tmdb_id, 0, 0.6f);   /* its colours, at least */
     else
         art::draw(full, backdrop, "", 1920, 1080, 0, 1.f, 0);
-    gfx::fill_hgradient({0, 0, 576, gfx::H}, alpha(kBg, 0.92f), alpha(kBg, 0.72f));
-    gfx::fill_hgradient({576, 0, 538, gfx::H}, alpha(kBg, 0.72f), alpha(kBg, 0.2f));
-    gfx::fill_hgradient({1114, 0, 326, gfx::H}, alpha(kBg, 0.2f), alpha(kBg, 0.f));
-    gfx::fill_vgradient({0, 486, gfx::W, 356}, alpha(kBg, 0.f), alpha(kBg, 0.85f));
-    gfx::fill_vgradient({0, 842, gfx::W, 238}, alpha(kBg, 0.85f), kBg);
+    if (!gfx::vr_world()) {   /* PS VR2: the backdrop is the world behind; the page floats */
+        gfx::fill_hgradient({0, 0, 576, gfx::H}, alpha(kBg, 0.92f), alpha(kBg, 0.72f));
+        gfx::fill_hgradient({576, 0, 538, gfx::H}, alpha(kBg, 0.72f), alpha(kBg, 0.2f));
+        gfx::fill_hgradient({1114, 0, 326, gfx::H}, alpha(kBg, 0.2f), alpha(kBg, 0.f));
+        gfx::fill_vgradient({0, 486, gfx::W, 356}, alpha(kBg, 0.f), alpha(kBg, 0.85f));
+        gfx::fill_vgradient({0, 842, gfx::W, 238}, alpha(kBg, 0.85f), kBg);
+    }
 
     /* The text waits for the details (0.6 s at most), then fades in as one. */
     if (m_loaded || m_failed || now - m_opened > 0.6)
@@ -599,7 +601,7 @@ void SeerrDetail::draw(double now, float dt)
                     if (focus != (pass == 1))
                         continue;
                     const float px = kPad + i * (pw + gap) - m_rscroll[r].value;
-                    if (px > gfx::W + 20 || px + pw < -60)
+                    if (px > gfx::W + gfx::margin_x() + 20 || px + pw < -60 - gfx::margin_x())
                         continue;
                     Anim &lift = m_lift[std::to_string(r) + "@" + std::to_string(m_rows[r][i].ext.tmdb_id)];
                     lift.to(focus ? 1.f : 0.f);

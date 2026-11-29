@@ -50,6 +50,7 @@
 #include "evo_adec.h"
 #include "evo_agc_runtime.h"
 #include "evo_boot_log.h"
+#include "jelly5_vr.h"
 #include "evo_boot_trace.h"
 #include "evo_direct_mem.h"
 #include "evo_hw.h"
@@ -359,6 +360,7 @@ int init_hardware()
     g_ps5_user_id = s_user = users[0];
     evo_bt("jelly5: user %d", users[0]);
     nuvio_player_init(users[0]);
+    jelly5_vr_probe(users[0], nullptr);   /* logs what Hmd2 sees (a headset or not) */
     return 0;
 }
 
@@ -2235,9 +2237,26 @@ bool draw_frame(double t, float dt)
         load_more_latest(s_session, latest_library, latest_type, latest_start);
     art::tick();
     gfx::begin_frame();
+    /* PS VR2: the menus are a room, not a picture on a screen: everything
+     * this frame draws goes into it as objects (the canvas stays clear). */
+    {   /* PS VR2: a new screen (a page opened or closed, another tab) glides into the room */
+        static const void *last_top = nullptr;
+        static int last_tab = -1, last_phase = -1;
+        const void *top = s_stack.empty() ? nullptr : (const void *)s_stack.back().get();
+        if (top != last_top || (int)s_tab != last_tab || (int)phase != last_phase) {
+            if (last_phase >= 0)
+                gfx::vr_scene_enter();
+            last_top = top, last_tab = (int)s_tab, last_phase = (int)phase;
+        }
+    }
+    const bool vr_room = gfx::vr_scene_begin();
+    if (vr_room)
+        gfx::vr_world();
     bool animating = true;
     if (s_saver.on() && phase == Phase::Home) {
         s_saver.draw(t);
+        if (vr_room)
+            gfx::vr_scene_end();
         gfx::end_frame();
         return true;
     }
@@ -2359,6 +2378,8 @@ bool draw_frame(double t, float dt)
     }
     if (ui::marquee_take_animating())
         animating = true;   /* a focused title is gliding to show its end */
+    if (vr_room)
+        gfx::vr_scene_end();
     gfx::end_frame();
     startup_mark("first frame");
     /* The first screen complete: home up, the splash gone, no picture still on its way. */
@@ -2520,7 +2541,14 @@ void play(jf::Item item, bool from_start, bool shuffle = false, const std::vecto
     }
     /* Side-by-side and top-and-bottom 3D: the PS5 has no 3D output, and the two
      * squeezed pictures are no way to watch. MVC (3D Blu-ray) plays its 2D view. */
-    if (item.video3d.find("SideBySide") != std::string::npos || item.video3d.find("TopAndBottom") != std::string::npos) {
+    jelly5_vr_set_stereo(jelly5_vr_stereo_of(item.video3d.c_str()));   /* each eye its half, in the headset */
+    /* VR180 / 360 films say so in their name, as a marker of its own ("VR180",
+     * "180°", "_180_", "180x180"); a film merely called "360" stays on a screen
+     * (the player's VR format panel changes it). */
+    evo_agc_vr_set_projection(jelly5_vr_projection_of(item.name.c_str()));
+    evo_agc_vr_set_swap(0);   /* (the player's VR format panel changes all three) */
+    if (!jelly5_vr_active() &&
+        (item.video3d.find("SideBySide") != std::string::npos || item.video3d.find("TopAndBottom") != std::string::npos)) {
         notify(T("Jelly5: 3D-filer st\xC3\xB8ttes ikke p\xC3\xA5 PS5"));
         return;
     }
@@ -2564,6 +2592,13 @@ void play(jf::Item item, bool from_start, bool shuffle = false, const std::vecto
         if (const gfx::Texture *bh = art::blurhash(hash))
             gfx::image(full, bh, 0.55f, 0, true);
         gfx::fill_hgradient(full, 0x8c07070au, 0xd907070au);
+    } else if (gfx::vr_scene_begin()) {   /* PS VR2: the player's opening room, as it will draw it */
+        gfx::vr_world();
+        ui::vr_room_glow(item.backdrop_blurhash, 1.f);
+        gfx::vr_depth(-3.5f);
+        if (const gfx::Texture *t = art::get(backdrop, 1920, 1080))
+            gfx::image({-480, -270, 2880, 1620}, t, 0.92f, 0, true);
+        gfx::vr_scene_end();
     } else {
         gfx::fill(full, 0xff080b10u);
         if (const gfx::Texture *t = art::get(backdrop, 1920, 1080))
@@ -2652,6 +2687,17 @@ void play_resolved(State::Resolved &r)
 
 } // namespace
 
+/* PS VR2: a failed start's reason for the viewer (the details are in the log). */
+static std::string vr_reason_text(const char *why)
+{
+    const char *code = nullptr;
+    switch (jelly5_vr_reason_kind(why, &code)) {
+    case 1: return T("Ingen PS VR2 er koblet til");
+    case 2: return T("Ikke nok minne");
+    default: return T("Hodesettet svarte ikke") + (code ? " (" + std::string(code, strnlen(code, 10)) + ")" : std::string());
+    }
+}
+
 #ifdef JELLY5_LOG_HOST
 /* What is on screen, for the log's frame timing (development builds). */
 static const char *screen_label()
@@ -2703,6 +2749,13 @@ int main()
     settings::load_local();
     accounts::set_ps5_user(s_user);   /* each PS5 user keeps their own Jellyfin account */
     i18n::set_choice(settings::get().local.language);
+    evo_agc_vr_set_ambilight(settings::get().local.vr_ambilight ? 1 : 0);
+    evo_agc_vr_set_softness(settings::get().local.vr_softness);
+    {
+        static const float k_film_deg[4] = {48.f, 64.f, 80.f, 96.f};
+        evo_agc_vr_set_film_size(k_film_deg[settings::get().local.vr_film_size & 3]);
+        evo_agc_vr_set_curved(settings::get().local.vr_curved ? 1 : 0);
+    }
     /* 120 Hz where the display has it: smoother menus, and 24p film without 3:2 judder. */
     if (settings::get().local.refresh_120 && evo_agc_runtime_supports_120hz())
         evo_agc_runtime_set_120hz(1);
@@ -2887,7 +2940,22 @@ int main()
         const bool changed = in.pressed || phase != last_phase || s_model_version != last_model ||
                              gate.kind != Gate::None || seerr_moved || s_discover_version != last_discover ||
                              s_discover_appended != last_appended || minute != last_minute;
-        if (changed || animating || idle_frames < 2) {
+        jelly5_vr_auto(settings::get().local.vr_auto ? 1 : 0);   /* the headset on: VR, off: the TV */
+        {   /* PS VR2: say what holding R3 did */
+            const char *why = nullptr;
+            const int ev = jelly5_vr_take_event(&why);
+            if (ev == 1)
+                notify(T("PS VR2: sett på hodesettet"));
+            else if (ev == 2)
+                notify(T("PS VR2: av"));
+            else if (ev == 3)
+                notify((T("PS VR2 kunne ikke starte") + std::string("\n") + vr_reason_text(why)).c_str());
+        }
+        if (changed || animating || idle_frames < 2 || jelly5_vr_active()) {
+#ifdef JELLY5_LOG_HOST
+            jelly5_vr_shot_label(screen_label());
+#endif
+            jelly5_vr_begin_frame();   /* in the headset: its 60 Hz slot paces the frames */
             const double now = now_s();
             const float dt = (float)std::min(0.1, now - last);
             last = now;

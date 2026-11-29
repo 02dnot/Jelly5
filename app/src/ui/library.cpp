@@ -857,7 +857,7 @@ void Library::draw(double now, float dt)
             const float y = top + r * pitch;
             if (pass == 0 && y > gfx::H + 20 && y < gfx::H + 20 + 2 * pitch)   /* the next two rows, ahead */
                 art::prefetch(items[i].external() ? items[i].ext.poster : poster_url(m_client, items[i], 480), 480, 720);
-            if (y > gfx::H + 20 || y + tile_h + 60 < 0)
+            if (y > gfx::H + gfx::margin_y() + 20 || y + tile_h + 60 < -gfx::margin_y())
                 continue;
             const bool f = m_focused && !m_in_pills && i == m_index;
             if (f)

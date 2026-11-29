@@ -212,6 +212,9 @@ void draw_drift(const gfx::Rect &full, const gfx::Texture *t, float opacity, dou
  * (pills) that sit on other glass. */
 /* lift: 0 a pane, 1 the brighter glass drop that marks focus (the top bar's tab). */
 void glass_panel(const gfx::Rect &r, float radius, float opacity = 1.f, bool shadow = true, float lift = 0.f);
+/* PS VR2 room: the title's colours (its BlurHash, magnified to a smooth wash)
+ * all round, far behind its art. Nothing outside the room. */
+void vr_room_glow(const std::string &blurhash, float opacity);
 /* A row of pills on one glass pane (the library's sources, the servers on "Hvem
  * ser på?"): the pane's left edge x and top y, 76 tall; the drop on `on`, full
  * while the row has focus and faint while it only marks the choice (-1: none).

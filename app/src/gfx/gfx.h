@@ -112,6 +112,44 @@ float text(float x, float baseline, const std::string &s, const TextStyle &st, u
            int align = 0 /* 0 left, 1 centre, 2 right */);
 float text_width(const std::string &s, const TextStyle &st);
 
+/* PS VR2 (nothing on the TV): r lifted towards the viewer by depth metres,
+ * as drawn when the frame ends (what is drawn over it later goes with it).
+ * key: the same for the same thing from frame to frame (it eases, with a
+ * bounce when new); glow: a halo of its colours behind it. */
+void vr_lift(const Rect &r, float radius, float depth, float feather, unsigned key, bool glow, float opacity = 1.f,
+             float below = 0.f);
+/* PS VR2: a screen's background is drawn, nothing over it yet: kept as the
+ * world far behind, and cleared so what comes next floats in the room.
+ * True when cleared (leave out scrims and dimming meant for the TV). */
+bool vr_world();
+float vr_depth_now();   /* the depth vr_depth set */
+/* The room's art (blurred) and where it lies on the canvas: glass in the room
+ * shows it, frosted, through its panes. Cleared as each frame's room begins. */
+void vr_room_art(const Texture *blurred, const Rect &where, float opacity);
+/* A new screen in the room: its things glide forward into place (~0.4 s). */
+void vr_scene_enter();
+/* The far wall's layers added together (each drawn with its share of the
+ * picture): cross-fading pictures that thin out at their edges, where one
+ * over another would let the ones under show. */
+void vr_additive(bool on);
+bool vr_scene_settling();
+unsigned vr_key(const std::string &s, unsigned salt = 0);
+/* PS VR2 menus: how far past the canvas's edges is shown (logical px, each
+ * side), so rows draw on into it; 0 on the TV. canvas(): the whole shown
+ * area, for a background that fills it. */
+float margin_x();
+float margin_y();
+Rect canvas();
+/* PS VR2: a VR screen of its own. Between begin (true only in the headset)
+ * and end, drawing goes into the room as objects, each at the depth set last
+ * (metres towards the viewer; negative: further away). Lifts (vr_lift) bring
+ * what lies inside them out to their depth; shadows stay where they fall.
+ * Draw the canvas's own things (the bar, menus) after end. */
+bool vr_scene_begin();
+void vr_scene_end();
+bool vr_scene();
+void vr_depth(float metres);
+
 /* Drops cached textures that were not drawn for a while (call once per frame). */
 void collect();
 

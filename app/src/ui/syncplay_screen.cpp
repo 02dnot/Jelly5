@@ -105,8 +105,9 @@ void SyncPlayScreen::draw(double now, float dt)
     const bool in_group = syncplay::active();
     const std::string mine = syncplay::group_name();
 
-    gfx::fill({0, 0, gfx::W, gfx::H}, kBg);
+    gfx::fill(gfx::canvas(), kBg);
     gfx::fill_vgradient({0, 0, gfx::W, 500}, 0x33302048u, 0x00000000u);
+    gfx::vr_world();   /* PS VR2: the page floats */
     const float left = 360, width = gfx::W - 2 * left;
     gfx::text(left, 200, T("Se sammen"), {gfx::Bold, 64}, kText);
     gfx::text(left, 256,

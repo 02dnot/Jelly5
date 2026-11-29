@@ -186,6 +186,7 @@ bool nuvio_request_parse(const char *json, NuvioRequest &r)
     r.cover = str_of(root, "cover");
     r.cover_blurhash = str_of(root, "coverBlurhash");
     r.backdrop = str_of(root, "background");
+    r.backdrop_blurhash = str_of(root, "backgroundBlurhash");
     r.thumbnail = str_of(root, "thumbnail");
     r.start_position = num_of(root, "startPosition", 0.0);
     if (r.start_position < 0)

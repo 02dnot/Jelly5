@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "ui/settings_screen.h"
+#include "jelly5_vr.h"
 #include "evo_audio_out.h"
 
 #include "app/settings.h"
@@ -122,6 +123,9 @@ const char *label_of(int row)
                                          T("Språk"),
                                          T("Bilder på Hjem"),
                                          T("Bildefrekvens"),
+                                         T("Bytt til PS VR2 automatisk"),
+                                         T("Ambilight i PS VR2"),
+                                         T("Skarphet i PS VR2"),
                                          T("Se etter oppdateringer"),
                                          T("Se sammen"),
                                          "Server",
@@ -154,6 +158,8 @@ bool SettingsScreen::shown(int r) const
     const jf::Features f = m_client.features();
     if (r == Together)
         return f.syncplay;
+    if (r >= VrAuto && r <= VrSoftness)   /* only with a PS VR2 */
+        return jelly5_vr_seen() != 0;
     if (r >= SkipRecap && r <= SkipCommercial)   /* Emby marks only intros and credits */
         return f.media_segments;
     if (r < SeerrUrl || r > SeerrTest)
@@ -241,6 +247,9 @@ std::string SettingsScreen::value(Row r) const
     case Bitstream:   /* night mode needs the sound decoded here, so it wins */
         return !s.local.hdmi_bitstream ? T("Av") : s.local.night_mode ? T("Av med nattmodus") : T("På");
     case ThemeMusic: return s.local.theme_music ? T("På") : T("Av");
+    case VrAuto: return s.local.vr_auto ? T("På") : T("Av");
+    case VrAmbilight: return s.local.vr_ambilight ? T("På") : T("Av");
+    case VrSoftness: return s.local.vr_softness == 0 ? T("Skarp") : s.local.vr_softness == 2 ? T("Rolig") : T("Balansert");
     case Updates: return s.local.check_updates ? T("På") : T("Av");
     case AudioDelay:
         return s.local.audio_delay_ms == 0 ? std::string(T("Ingen"))
@@ -383,6 +392,20 @@ void SettingsScreen::change(Row r, int dir)
         settings::set_local(s.local);
         evo_agc_runtime_set_120hz(s.local.refresh_120 ? 1 : 0);
         break;
+    case VrAmbilight:
+        s.local.vr_ambilight = !s.local.vr_ambilight;
+        settings::set_local(s.local);
+        evo_agc_vr_set_ambilight(s.local.vr_ambilight ? 1 : 0);
+        break;
+    case VrAuto:
+        s.local.vr_auto = !s.local.vr_auto;
+        settings::set_local(s.local);
+        break;
+    case VrSoftness:   /* Skarp, Balansert, Rolig */
+        s.local.vr_softness = cycle(s.local.vr_softness, 3);
+        settings::set_local(s.local);
+        evo_agc_vr_set_softness(s.local.vr_softness);
+        break;
     case AppLanguage:
         s.local.language = cycle(s.local.language, i18n::ChoiceCount);   /* Automatisk, then each language */
         settings::set_local(s.local);
@@ -500,8 +523,9 @@ void SettingsScreen::draw(double, float dt)
         m_animating = true;   /* the values change on their own */
     if (!shown(m_row))
         m_row = SeerrOn;      /* turned off under the focus */
-    gfx::fill({0, 0, gfx::W, gfx::H}, kBg);
+    gfx::fill(gfx::canvas(), kBg);
     gfx::fill_vgradient({0, 0, gfx::W, 500}, 0x33302048u, 0x00000000u);
+    gfx::vr_world();   /* PS VR2: the page floats */
 
     const float row_h = 84, head_h = 70, left = 360, width = gfx::W - 2 * left;
     /* Layout: each section's header, then its rows. */

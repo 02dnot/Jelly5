@@ -49,6 +49,8 @@ public:
     void end();
     bool group_end() const { return m_group_end; }   /* ended as a SyncPlay group's item */
     bool stats_shown() const { return m_stats; }   /* L3: the playback info panel */
+    bool controls_shown() const { return m_controls; }
+    void loading_gone() { a_loading.snap(0.f); }   /* PS VR2: the cinema came; no fade over the film */
     bool seeking() const { return m_seeking; }     /* a scrub waits to be committed (○ cancels it) */
 
     /* The controller. In a SyncPlay group, pause, seek and next go to the group
@@ -167,8 +169,12 @@ private:
     int m_skip_seen = -1;       /* the skip segment last shown (its focus on arrival) */
     Zone m_zone = Zone::Buttons;
     int m_button = 0;
-    Anim a_controls, a_loading, a_overlay, a_skip, a_next, a_spinner, a_toast, a_error, a_flash, a_stats;
+    Anim a_controls, a_loading, a_overlay, a_skip, a_next, a_spinner, a_toast, a_error, a_flash, a_stats, a_vrfmt;
     bool m_stats = false;
+    bool m_vrfmt = false;        /* PS VR2 (L3 in the headset): how the film is shown */
+    int m_vr_row = 0;            /* 0 view, 1 3D, 2 swap eyes */
+    void draw_vr_format();
+    bool vr_format_input(uint32_t p);
     Drop m_btn_drop, m_tracks_drop, m_season_drop, m_ep_drop;   /* the focus, as everywhere: a glass drop */
     void draw_stats(const NuvioStatus &st);
     std::string m_flash_icon;           /* "play" / "pause", flashed in the centre */

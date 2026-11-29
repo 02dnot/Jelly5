@@ -123,6 +123,7 @@ struct NuvioRequest {
     std::string id, url, headers, user_agent;
     std::string title, episode_title, year, description, genres, runtime, rating, item_type;
     std::string logo, poster, backdrop, thumbnail;
+    std::string backdrop_blurhash;   /* Jelly5: the backdrop's placeholder (PS VR2: the opening room's colours) */
     std::string artist, album, cover, cover_blurhash;   /* Jelly5: music */
     uint32_t light_color = 0;                           /* Jelly5: the DualSense light bar, 0 = leave it */
     int season = 0, episode = 0;

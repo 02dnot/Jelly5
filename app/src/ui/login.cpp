@@ -594,8 +594,9 @@ void Login::draw(double now, float dt)
         m_focus = 0;
     }
 
-    gfx::fill({0, 0, gfx::W, gfx::H}, kBg);
+    gfx::fill(gfx::canvas(), kBg);
     gfx::fill_vgradient({0, 0, gfx::W, gfx::H}, 0x40302048u, 0x00000000u);
+    gfx::vr_world();   /* PS VR2: the page floats */
     s_drop = &m_drop;
     s_focused = false;
     s_later.clear();

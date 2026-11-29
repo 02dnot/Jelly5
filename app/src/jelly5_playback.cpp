@@ -375,6 +375,7 @@ std::string request_json(jf::Client &c, const jf::Item &it, const jf::Playback &
                                                           episode ? std::string() : it.primary_tag, 400).c_str());
         cJSON_AddStringToObject(o, "background",
                                 c.image_url(it.backdrop_owner, "Backdrop", it.backdrop_tag, 1920).c_str());
+        cJSON_AddStringToObject(o, "backgroundBlurhash", it.backdrop_blurhash.c_str());
     }
     if (episode)
         cJSON_AddStringToObject(o, "thumbnail", c.image_url(it.id, "Primary", it.primary_tag, 640).c_str());

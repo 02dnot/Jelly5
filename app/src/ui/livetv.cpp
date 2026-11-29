@@ -841,7 +841,7 @@ void LiveTv::draw_recordings(float dt)
             m_animating = true;
         for (size_t i = 0; i < items.size(); i++) {
             const float x = kPad + i * (cw + gap) - m_rec_scroll[row].value;
-            if (x > gfx::W + 20 || x + cw < -20)
+            if (x > gfx::W + gfx::margin_x() + 20 || x + cw < -20 - gfx::margin_x())
                 continue;
             const gfx::Rect r{x, top, cw, ch};
             const bool focus = m_focused && m_zone == Zone::Guide && row == m_rec_row && (int)i == c &&
@@ -1108,8 +1108,9 @@ void LiveTv::draw(double now, float dt)
         keep_in_view();
     }
 
-    const gfx::Rect full{0, 0, gfx::W, gfx::H};
+    const gfx::Rect full = gfx::canvas();   /* (PS VR2: past the canvas's edges too) */
     gfx::fill(full, kBg);
+    gfx::vr_world();   /* PS VR2: the page floats */
     if (m_filter == Recordings && !has_recordings())
         m_filter = All;   /* (the right to record went, and nothing is recorded) */
     if (m_filter == Recordings) {
