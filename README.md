@@ -68,6 +68,12 @@ Jelly5 brings your Jellyfin or Emby library to the PS5 as a real app: a fast, sh
 - A 120 Hz interface where the TV supports it, the PlayStation Media Remote, and TV-remote control over HDMI-CEC
 - *Watch together* (Jellyfin SyncPlay) and remote control from other Jellyfin or Emby apps
 
+**PS VR2**
+- Hold R3, or just put the headset on, and Jelly5 moves into the PS VR2: the menus become a room around you, with the title's art on the far wall, rows curving past your shoulders and the focused card lifting toward you
+- Films on a big curved screen in a dark room lit by the picture's edges, black bars cut away; 3D (side by side, over and under), 180° and 360° films, and the screen's size and curve in a VR format panel (L3)
+- Spatial sound: stereo and 5.1/7.1 as speakers fixed around the screen, so the sound stays put when you turn your head
+- The PS VR2 Sense controllers work like a DualSense; take the headset off and Jelly5 is back on the TV
+
 **Requests with Seerr** (optional)
 - Search, request and track films and series, a *Discover* tab, and trailers as a QR code for your phone
 
@@ -122,7 +128,8 @@ Close Jelly5 and delete `/data/homebrew/PPSA99505`. Its accounts, settings and i
 | □ | Sort and filter (libraries); favourite channel (guide) | Audio and subtitles |
 | Options | Options for the selected title | The controls |
 | Touchpad | *Now playing*, while music plays | The controls |
-| L3 | | Playback info |
+| L3 | | Playback info (PS VR2: the VR format panel) |
+| R3 | Hold: into or out of PS VR2; tap: face the screen again | The same |
 
 With HDMI Device Link on the PS5 and CEC on the TV, the TV remote works too: OK is ✕ and Back is ○.
 
