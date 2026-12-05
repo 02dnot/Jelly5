@@ -476,6 +476,40 @@ static void process_chunk(strack *t, const char *data, int size, long long start
     }
 }
 
+static int positioned(const char *text)
+{
+    return strstr(text, "\\an") || strstr(text, "\\pos") || strstr(text, "\\move");
+}
+
+/* Cues sharing one time span (an SRT that splits a caption over two entries,
+ * #90) become one event, in file order. As separate events libass stacks each
+ * later one above the earlier, which reads the caption upside down. */
+static void merge_same_time(ASS_Track *a)
+{
+    const int last = a->n_events - 1;
+    if (last < 1)
+        return;
+    ASS_Event *e = &a->events[last];
+    if (!e->Text || positioned(e->Text))
+        return;
+    for (int i = last - 1; i >= 0; i--) {
+        ASS_Event *p = &a->events[i];
+        if (p->Start != e->Start || p->Duration != e->Duration || p->Layer != e->Layer ||
+            p->Style != e->Style || !p->Text || positioned(p->Text))
+            continue;
+        const size_t n = strlen(p->Text), m = strlen(e->Text);
+        char *text = (char *)realloc(p->Text, n + 2 + m + 1);
+        if (!text)
+            return;
+        memcpy(text + n, "\\N", 2);
+        memcpy(text + n + 2, e->Text, m + 1);
+        p->Text = text;
+        ass_free_event(a, last);
+        a->n_events = last;
+        return;
+    }
+}
+
 /* The app's own fonts and the renderer: at init, and after the fonts are cleared. */
 static int setup_renderer(void)
 {
@@ -1030,9 +1064,13 @@ static void feed(strack *t, const AVPacket *pkt, AVRational tb, int64_t offset_m
     } else if (t->ass) {
         for (unsigned k = 0; k < sub.num_rects; k++) {
             const AVSubtitleRect *r = sub.rects[k];
-            if (r->type == SUBTITLE_ASS && r->ass)
+            if (r->type == SUBTITLE_ASS && r->ass) {
+                const int before = t->ass->n_events;
                 process_chunk(t, r->ass, (int)strlen(r->ass), s0,
                               end == INT64_MAX ? 4000 : end - s0);
+                if (t->ass->n_events > before)
+                    merge_same_time(t->ass);
+            }
         }
     }
     avsubtitle_free(&sub);
