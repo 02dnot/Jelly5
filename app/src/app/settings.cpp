@@ -131,6 +131,8 @@ void load_local()
         s_all.local.vr_softness = std::clamp(jf::to_int<int>(cJSON_GetNumberValue(v)), 0, 2);
     if (const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "homePosters"))
         s_all.local.home_posters = cJSON_IsTrue(v);
+    if (const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "showRatings"))
+        s_all.local.show_ratings = cJSON_IsTrue(v);
     if (const cJSON *st = cJSON_GetObjectItemCaseSensitive(j, "subtitles")) {
         Local &l = s_all.local;
         const cJSON *v;
@@ -189,6 +191,7 @@ void set_local(const Local &l)
     cJSON_AddNumberToObject(j, "vrFilmSize", l.vr_film_size);
     cJSON_AddBoolToObject(j, "vrCurved", l.vr_curved);
     cJSON_AddBoolToObject(j, "homePosters", l.home_posters);
+    cJSON_AddBoolToObject(j, "showRatings", l.show_ratings);
     cJSON_AddNumberToObject(j, "upscale", l.upscale);
     cJSON_AddNumberToObject(j, "bufferSeconds", l.buffer_s);
     cJSON_AddNumberToObject(j, "audioDelayMs", l.audio_delay_ms);

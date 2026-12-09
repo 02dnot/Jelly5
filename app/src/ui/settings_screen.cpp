@@ -122,6 +122,7 @@ const char *label_of(int row)
                                          T("Test tilkoblingen"),
                                          T("Språk"),
                                          T("Bilder på Hjem"),
+                                         T("Vurdering"),
                                          T("Bildefrekvens"),
                                          T("Bytt til PS VR2 automatisk"),
                                          T("Ambilight i PS VR2"),
@@ -255,6 +256,7 @@ std::string SettingsScreen::value(Row r) const
         return s.local.audio_delay_ms == 0 ? std::string(T("Ingen"))
                                            : (s.local.audio_delay_ms > 0 ? "+" : "") + std::to_string(s.local.audio_delay_ms) + " ms";
     case HomePosters: return s.local.home_posters ? T("Plakater") : T("Liggende");
+    case Ratings: return s.local.show_ratings ? T("På") : T("Av");
     case Refresh:
         if (!evo_agc_runtime_supports_120hz())
             return T("60 Hz (TV-en har ikke 120 Hz)");
@@ -383,6 +385,10 @@ void SettingsScreen::change(Row r, int dir)
     }
     case HomePosters:   /* Home's library rows: wide pictures or posters (at once) */
         s.local.home_posters = !s.local.home_posters;
+        settings::set_local(s.local);
+        break;
+    case Ratings:   /* the ★ score on Home, a title's page and Seerr's (at once) */
+        s.local.show_ratings = !s.local.show_ratings;
         settings::set_local(s.local);
         break;
     case Refresh:

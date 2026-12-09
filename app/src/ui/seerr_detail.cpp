@@ -8,6 +8,7 @@
 #include "ui/seerr_detail.h"
 #include "app/spawn.h"
 #include "app/i18n.h"
+#include "app/settings.h"
 #include "app/seerr_service.h"
 
 #include "gfx/art.h"
@@ -426,7 +427,7 @@ void SeerrDetail::draw(double now, float dt)
         first = false;
     };
     const double vote = m_loaded ? t.vote : m_item.community_rating;
-    if (vote > 0) {
+    if (vote > 0 && settings::get().local.show_ratings) {
         char r[16];
         std::snprintf(r, sizeof r, "\xE2\x98\x85 %.1f", vote);
         sep();

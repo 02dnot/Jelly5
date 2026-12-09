@@ -581,7 +581,7 @@ void Home::draw_info(const jf::Item &it, float bottom, bool hero, float a)
         x += 29;
     };
     bool first = true;
-    if (it.community_rating > 0) {
+    if (it.community_rating > 0 && settings::get().local.show_ratings) {
         char r[16];
         std::snprintf(r, sizeof r, "\xE2\x98\x85 %.1f", it.community_rating);
         x += gfx::text(x, meta_y, r, meta, alpha(kStar, a));
