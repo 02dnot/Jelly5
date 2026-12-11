@@ -41,6 +41,7 @@ struct Local {
     bool vr_auto = true;         /* PS VR2: into VR when the headset goes on, back to the TV when it comes off */
     int vr_softness = 1;         /* PS VR2: 0 Skarp, 1 Balansert, 2 Rolig (thin lines steady as the head moves) */
     bool home_posters = false;   /* Home's library rows as portrait posters (Latest, Recommended, genres, My List) */
+    bool show_ratings = true;    /* the ★ score on Home, a title's page and Seerr's (off: none of them) */
     int upscale = 0;             /* EVO_AGC_UPSCALE_*: 0 off, 1 Skarp (FSR 1), 2 AI (Anime4K); video smaller than the screen, SDR only */
     int buffer_s = 30;           /* how far ahead a network stream reads (settings::kBufferChoices); memory caps it too */
     int audio_delay_ms = 0;      /* the sound system's delay: the picture waits this long (A/V sync) */

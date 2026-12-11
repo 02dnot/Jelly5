@@ -689,7 +689,7 @@ void Detail::draw_top(float y0, float dt)
         }
         first = false;
     };
-    if (it.community_rating > 0) {
+    if (it.community_rating > 0 && settings::get().local.show_ratings) {
         char r[16];
         std::snprintf(r, sizeof r, "\xE2\x98\x85 %.1f", it.community_rating);
         sep();
