@@ -2782,6 +2782,9 @@ int main()
     unsigned seerr_images = seerr_service::images_generation();
     [[maybe_unused]] bool waited = true;   /* the loop chose to wait since the last frame (nothing moved; read by
                                             * the development builds' frame timing) */
+    constexpr double kOptionsHoldSeconds = 0.6;
+    ui::Library *options_library = nullptr;
+    double options_started = 0.0;
     for (;;) {
         nuvio_input_state in;
         nuvio_input_poll(&in);
@@ -2789,6 +2792,7 @@ int main()
         if (ime::active())
             in.pressed = 0;   /* the system keyboard has the controller */
         if (s_film) {   /* a film waits, its loading frame up, for the player to be free */
+            options_library = nullptr;
             if (in.pressed & NUVIO_BTN_CIRCLE) {
                 s_film.reset();   /* not after all: back to the page */
                 in.pressed = 0;
@@ -2840,6 +2844,35 @@ int main()
         } else if (!s_saver.on() && phase == Phase::Home && !ime::active() && now_s() - last_input > kSaverAfter) {
             s_saver.start(saver_slides(), now_s() - t0);
             animating = true;
+        }
+
+        /* In a library, defer Options until release so a hold can open the
+         * sort sheet without first opening the selected title's menu. */
+        const bool start_options = in.pressed == NUVIO_BTN_OPTIONS && (in.held & NUVIO_BTN_OPTIONS);
+        ui::Library *library = nullptr;
+        if ((options_library || start_options) && phase == Phase::Home && s_home_version == s_model_version &&
+            (!s_nav_focus || !s_stack.empty()) && !s_saver.on() && !ime::active()) {
+            library = dynamic_cast<ui::Library *>(screen_for(s_tab));
+            if (library && library->modal())
+                library = nullptr;
+        }
+        if (library != options_library || (in.pressed & ~NUVIO_BTN_OPTIONS))
+            options_library = nullptr;
+        if (library && start_options) {
+            if (!options_library) {
+                options_library = library;
+                options_started = now_s();
+            }
+            in.pressed &= ~NUVIO_BTN_OPTIONS;
+        }
+        if (options_library) {
+            if (now_s() - options_started >= kOptionsHoldSeconds) {
+                in.pressed |= NUVIO_BTN_SQUARE;
+                options_library = nullptr;
+            } else if (in.released & NUVIO_BTN_OPTIONS) {
+                in.pressed |= NUVIO_BTN_OPTIONS;
+                options_library = nullptr;
+            }
         }
 
         jf::Item chosen;

@@ -838,11 +838,11 @@ void Library::draw(double now, float dt)
         if (nf > 0)
             state += std::string("  \xC2\xB7  ") + TN(nf, "%d filter", "%d filtre");
         gfx::text(bx - 18, hy, state, {gfx::Medium, 22, 520}, alpha(here ? kText2 : kText3, ha), 2);
-        {   /* Under the button: A-Å, the letter jump, where it works; Square for sort & filter. */
+        {   /* Under the button: the letter jump and the sort & filter shortcut. */
             std::vector<PadHint> hints;
             if (by_name() && !m_in_pills)
                 hints = {{PadButton::L2, ""}, {PadButton::R2, T("Hopp til bokstav")}};
-            hints.push_back({PadButton::Square, T("Sorter etter")});
+            hints.push_back({PadButton::Options, T("Hold for å sortere")});
             draw_pad_hints(gfx::W - kPad, hy + 44, hints, 2, 22, ha);
         }
     }
