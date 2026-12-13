@@ -126,7 +126,7 @@ Close Jelly5 and delete `/data/homebrew/PPSA99505`. Its accounts, settings and i
 | L2 / R2 | Previous / next letter (A–Z libraries); a day back / on (Live TV guide) | Rewind / fast forward, faster the harder you press |
 | △ | Search | Episodes (on a film: chapters; Live TV: channels) |
 | □ | Sort and filter (libraries); favourite channel (guide) | Audio and subtitles |
-| Options | Options for the selected title | The controls |
+| Options | Options for the selected title; hold to sort and filter in libraries (DualSense and Media Remote) | The controls |
 | Touchpad | *Now playing*, while music plays | The controls |
 | L3 | | Playback info (PS VR2: the VR format panel) |
 | R3 | Hold: into or out of PS VR2; tap: face the screen again | The same |

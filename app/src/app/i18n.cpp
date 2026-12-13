@@ -167,7 +167,7 @@ const std::unordered_map<std::string, const char *> &english_table()
         {"Merk hele serien som usett", "Mark series as unwatched"}, {"Filtrer", "Filter"}, {"Filter", "Filter"}, {"Bare usette", "Unwatched only"},
         {"Bare favoritter", "Favourites only"}, {"Sjanger", "Genre"}, {"Alle", "All"}, {"Tiår", "Decade"},
         {"%d-tallet", "%ds"}, {"Nullstill filtre", "Clear filters"}, {"Endre", "Change"}, {"Ferdig", "Done"},
-        {"Hopp til bokstav", "Jump to letter"}, {"Ingen titler passer filteret", "No titles match the filter"}, {"Lydforsinkelse", "Audio delay"}, {"Ingen", "None"}, {"Strøm", "Stream"}, {"Beholder", "Container"}, {"Buffer", "Buffer"},
+        {"Hopp til bokstav", "Jump to letter"}, {"Hold for å sortere", "Hold to sort"}, {"Ingen titler passer filteret", "No titles match the filter"}, {"Lydforsinkelse", "Audio delay"}, {"Ingen", "None"}, {"Strøm", "Stream"}, {"Beholder", "Container"}, {"Buffer", "Buffer"},
         {"%.0f s fremover", "%.0f s ahead"}, {"Køer", "Queues"}, {"video %d  \xC2\xB7  lyd %d pakker", "video %d  \xC2\xB7  audio %d packets"},
         {"Rebuffringer", "Rebuffers"}, {"Video", "Video"}, {"Fargeområde", "Colour"}, {"Dekoder", "Decoder"},
         {"Maskinvare (sceVideodec2)", "Hardware (sceVideodec2)"}, {"Programvare (FFmpeg)", "Software (FFmpeg)"},
