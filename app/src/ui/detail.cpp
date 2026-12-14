@@ -1152,16 +1152,19 @@ void Detail::draw(double now, float dt)
     if (vr)
         gfx::vr_depth(-3.5f);
     const gfx::Rect full = vr ? gfx::Rect{-480, -270, 2880, 1620} : gfx::canvas();   /* (PS VR2: the room's art) */
-    vr_room_glow(it.backdrop_blurhash, 1.f);
-    gfx::fill(full, kBg);
-    art::draw(full, m_client.image_url(it.backdrop_owner, "Backdrop", it.backdrop_tag, 1920), it.backdrop_blurhash,
-              1920, 1080, 0, 1.f, kBg);
+    const bool dark_mode = draw_dark_mode_background(full);
+    if (!dark_mode) {
+        vr_room_glow(it.backdrop_blurhash, 1.f);
+        gfx::fill(full, kBg);
+        art::draw(full, m_client.image_url(it.backdrop_owner, "Backdrop", it.backdrop_tag, 1920), it.backdrop_blurhash,
+                  1920, 1080, 0, 1.f, kBg);
+    }
     if (vr) {   /* dimmed (more as the page scrolls), darker low down */
-        if (m_page.value > 1.f)   /* scrolled down: the art behind dims (one pass, darkened by the room too) */
+        if (!dark_mode && m_page.value > 1.f)   /* scrolled down: the art behind dims (one pass, darkened by the room too) */
             gfx::fill(full, alpha(kBg, std::min(0.3f, m_page.value / 1000.f)));
         gfx::vr_world();
         gfx::vr_depth(0.04f);
-    } else if (!gfx::vr_world()) {   /* PS VR2: the backdrop is the world behind; the page floats */
+    } else if (!gfx::vr_world() && !dark_mode) {   /* PS VR2: the backdrop is the world behind; the page floats */
         gfx::fill_hgradient({0, 0, 576, gfx::H}, alpha(kBg, 0.92f), alpha(kBg, 0.72f));
         gfx::fill_hgradient({576, 0, 538, gfx::H}, alpha(kBg, 0.72f), alpha(kBg, 0.2f));
         gfx::fill_hgradient({1114, 0, 326, gfx::H}, alpha(kBg, 0.2f), alpha(kBg, 0.f));

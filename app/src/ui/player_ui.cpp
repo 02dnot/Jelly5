@@ -1425,7 +1425,10 @@ void PlayerUi::draw_loading(const NuvioStatus &st)
     /* PS VR2: the menus' room stays while the film opens, its art on the far
      * wall (the cinema comes with the first picture) */
     const bool room = !m_live && gfx::vr_scene_begin();
-    if (room) {
+    if (!m_live && draw_dark_mode_background()) {
+        if (room)
+            gfx::vr_world();
+    } else if (room) {
         gfx::vr_world();
         vr_room_glow(m_req->backdrop_blurhash, 1.f);
         gfx::vr_depth(-3.5f);
@@ -1844,7 +1847,8 @@ void PlayerUi::draw_error(const NuvioStatus &st)
     if (a_error.value <= 0.01f)
         return;
     gfx::push_opacity(a_error.value);
-    gfx::fill({0, 0, W, H}, 0xe6080b10u);
+    if (!draw_dark_mode_background())
+        gfx::fill({0, 0, W, H}, 0xe6080b10u);
     gfx::text(W / 2, 470, T("Kunne ikke spille av"), {gfx::Bold, 52}, kText, 1);
     gfx::text(W / 2, 530, st.error, {gfx::Medium, 26, 1300, 2, 36}, kText2, 1);
     const gfx::Rect b{W / 2 - 130, 620, 260, 76};
@@ -2096,18 +2100,20 @@ void PlayerUi::remote_do(const remote::Command &c, const NuvioStatus &st, std::v
 void PlayerUi::draw_music(const NuvioStatus &st)
 {
     const NuvioRequest &r = *m_req;
-    gfx::fill({0, 0, W, H}, kBg);
-    if (const gfx::Texture *bh = art::blurhash(r.cover_blurhash)) {
-        /* The cover's colours, flowing: two windows onto its BlurHash drift slowly
-         * past each other, so the light moves without ever repeating quickly. */
-        const float t = (float)st.now;
-        gfx::image({0, 0, W, H}, bh, 0.45f, 0, true);
-        const float ax = 0.2f + 0.15f * std::sin(t * 0.07f), ay = 0.2f + 0.15f * std::cos(t * 0.05f);
-        gfx::image_uv({0, 0, W, H}, bh, ax, ay, ax + 0.6f, ay + 0.6f, 0.35f, 0);
-        const float bx = 0.2f + 0.15f * std::cos(t * 0.045f + 1.f), by = 0.2f + 0.15f * std::sin(t * 0.06f + 2.f);
-        gfx::image_uv({0, 0, W, H}, bh, bx + 0.6f, by, bx, by + 0.6f, 0.25f, 0);   /* mirrored */
+    if (!draw_dark_mode_background()) {
+        gfx::fill({0, 0, W, H}, kBg);
+        if (const gfx::Texture *bh = art::blurhash(r.cover_blurhash)) {
+            /* The cover's colours, flowing: two windows onto its BlurHash drift slowly
+             * past each other, so the light moves without ever repeating quickly. */
+            const float t = (float)st.now;
+            gfx::image({0, 0, W, H}, bh, 0.45f, 0, true);
+            const float ax = 0.2f + 0.15f * std::sin(t * 0.07f), ay = 0.2f + 0.15f * std::cos(t * 0.05f);
+            gfx::image_uv({0, 0, W, H}, bh, ax, ay, ax + 0.6f, ay + 0.6f, 0.35f, 0);
+            const float bx = 0.2f + 0.15f * std::cos(t * 0.045f + 1.f), by = 0.2f + 0.15f * std::sin(t * 0.06f + 2.f);
+            gfx::image_uv({0, 0, W, H}, bh, bx + 0.6f, by, bx, by + 0.6f, 0.25f, 0);   /* mirrored */
+        }
+        gfx::fill_hgradient({0, 0, W, H}, 0x8c07070au, 0xd907070au);
     }
-    gfx::fill_hgradient({0, 0, W, H}, 0x8c07070au, 0xd907070au);
 
     const float cs = 600, cx = 200, cy = (H - cs) / 2 - 10;
     const gfx::Rect cover{cx, cy, cs, cs};

@@ -52,6 +52,12 @@ All get()
     return s_all;
 }
 
+bool dark_mode()
+{
+    std::lock_guard<std::mutex> g(s_lock);
+    return s_all.local.dark_mode;
+}
+
 void load_local()
 {
     std::string body;
@@ -99,6 +105,7 @@ void load_local()
     s_all.local.language = jf::to_int<int>(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(j, "language")));
     if (const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "nightMode"))
         s_all.local.night_mode = cJSON_IsTrue(v);
+    s_all.local.dark_mode = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "darkMode"));
     if (const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "hdmiBitstream"))
         s_all.local.hdmi_bitstream = cJSON_IsTrue(v);
     if (const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "themeMusic"))
@@ -196,6 +203,7 @@ void set_local(const Local &l)
     cJSON_AddNumberToObject(j, "bufferSeconds", l.buffer_s);
     cJSON_AddNumberToObject(j, "audioDelayMs", l.audio_delay_ms);
     cJSON_AddBoolToObject(j, "nightMode", l.night_mode);
+    cJSON_AddBoolToObject(j, "darkMode", l.dark_mode);
     cJSON_AddBoolToObject(j, "hdmiBitstream", l.hdmi_bitstream);
     cJSON_AddBoolToObject(j, "themeMusic", l.theme_music);
     cJSON_AddBoolToObject(j, "askVersion", l.ask_version);

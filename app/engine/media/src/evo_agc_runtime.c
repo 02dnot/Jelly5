@@ -4305,6 +4305,7 @@ static struct {
     int      cinema, stereo;
     float    k;                  /* 0 the menus .. 1 a film, eased */
     int      amb_on;
+    int      dark_mode;
     float    menu_deg;           /* the menus' screen width: one UI pixel per eye pixel in the centre */
     float    film_deg, film_deg_k;   /* a film's screen width (the viewer's choice), eased */
     int      flat;               /* a flat screen instead of a curved one */
@@ -4622,6 +4623,11 @@ static int vr_vertex(int kind, int i, int j, int gw, int gh, const float c[3][3]
     const int amb = s_vr.amb_on;
     if (kind == VR_MESH_ROOM) {
         const float *d = s_vr_dir[j * VR_GRID_W + i];
+        if (s_vr.dark_mode) {
+            o->rgba = 0xff000000u;
+            o->u = o->v = 0.5f;
+            return vr_to_ndc(c, t, d, &o->x, &o->y);
+        }
         const float dim = 1.0f - 0.6f * s->e;
         float r, g, b, light[3] = {0, 0, 0};
         if (d[1] >= 0.0f) {                        /* walls and sky: dark, brightest at the horizon */
@@ -5018,6 +5024,11 @@ void evo_agc_vr_set_scene(int cinema, int stereo)
 void evo_agc_vr_set_ambilight(int on)
 {
     s_vr.amb_on = on != 0;
+}
+
+void evo_agc_vr_set_dark_mode(int on)
+{
+    s_vr.dark_mode = on != 0;
 }
 
 void evo_agc_vr_set_projection(int degrees)
@@ -5567,7 +5578,8 @@ static int vr_project(void)
     }
     vr_screen_t scr_film = scr;
     scr_film.h *= 1.0f - s_vr.crop_t - s_vr.crop_b;
-    vr_wall_colours(&scr_film);
+    if (!s_vr.dark_mode)
+        vr_wall_colours(&scr_film);
     const vr_screen_t *cur_scr = &scr;   /* the screen VR_DRAW builds meshes for */
 
     SceAgcCommandBuffer *cb = &g_agc_dev.current_cb;
@@ -5783,7 +5795,7 @@ static int vr_project(void)
             return -1;   /* a VR screen's own objects, under the canvas's (its menus, the bar) */
         if (s_vr.dome_k <= 0.995f) {   /* the screen in its room (not under a whole sphere) */
             cur_scr = &scr_film;
-            if (s_vr.cinema || (s_vr.world_k < 0.5f && !VR_ROOM_FRAME))   /* the menus' world (or a VR screen's room) takes the wall's place */
+            if (!s_vr.dark_mode && (s_vr.cinema || (s_vr.world_k < 0.5f && !VR_ROOM_FRAME)))
                 VR_DRAW(VR_MESH_WALL, 73, 37, c, t, eye, EVO_AGC_BLEND_PREMULTIPLIED, tex_l.gpu_addr);
             /* (no frame round a film: its picture's own edge, smoothed) */
             /* a VR room frame has nothing on the canvas: no passes over it */

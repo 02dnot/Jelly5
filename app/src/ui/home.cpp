@@ -406,6 +406,11 @@ void Home::draw_card_art(const jf::Item &it, const gfx::Rect &r, float radius, f
 
 void Home::draw_backdrop(float dt)
 {
+    if (draw_dark_mode_background()) {
+        m_bd.clear();
+        gfx::vr_world();
+        return;
+    }
     /* Crossfade (900 ms) to the focused title's backdrop once it has loaded. Rows wait
      * 250 ms so fast browsing does not flicker; back on the hero it follows at once,
      * and quicker (its picture is already loaded). */

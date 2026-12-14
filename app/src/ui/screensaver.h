@@ -24,9 +24,10 @@ public:
     };
     /* slides: what to show (shuffled here). */
     void start(std::vector<Slide> slides, double now);
+    void start_dark_mode();
     void stop() { m_on = false; }
     bool on() const { return m_on; }
-    void draw(double now);
+    bool draw(double now);
 
 private:
     std::vector<Slide> m_slides;

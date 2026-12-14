@@ -175,10 +175,12 @@ void Album::draw(double now, float dt)
         m_animating = true;
 
     const std::string cover = cover_url(m_client, m_album);
-    gfx::fill(gfx::canvas(), kBg);
-    if (const gfx::Texture *bh = art::blurhash(m_album.primary_blurhash))
-        gfx::image(gfx::canvas(), bh, 0.5f, 0, true);
-    gfx::fill_hgradient(gfx::canvas(), 0x9907070au, 0xe607070au);
+    if (!draw_dark_mode_background()) {
+        gfx::fill(gfx::canvas(), kBg);
+        if (const gfx::Texture *bh = art::blurhash(m_album.primary_blurhash))
+            gfx::image(gfx::canvas(), bh, 0.5f, 0, true);
+        gfx::fill_hgradient(gfx::canvas(), 0x9907070au, 0xe607070au);
+    }
     gfx::vr_world();   /* PS VR2: the page floats */
 
     const gfx::Rect cr{kPad, kTop, kCover, kCover};

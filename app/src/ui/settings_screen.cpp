@@ -106,7 +106,8 @@ const char *label_of(int row)
                                          T("Spill neste episode automatisk"),
                                          T("Spør om du fortsatt ser på"),
                                          T("Lydforsinkelse"),
-                                         T("Nattmodus"),
+                                         T("Demp høye lyder (nattmodus)"),
+                                         T("Bruk svart bakgrunn (mørk modus)"),
                                          T("HDMI-bitstr\xC3\xB8m"),
                                          T("Temamusikk"),
                                          T("Intro"),
@@ -245,6 +246,7 @@ std::string SettingsScreen::value(Row r) const
         default: return T("Spør");
         }
     case NightMode: return s.local.night_mode ? T("På") : T("Av");
+    case DarkMode: return s.local.dark_mode ? T("På") : T("Av");
     case Bitstream:   /* night mode needs the sound decoded here, so it wins */
         return !s.local.hdmi_bitstream ? T("Av") : s.local.night_mode ? T("Av med nattmodus") : T("På");
     case ThemeMusic: return s.local.theme_music ? T("På") : T("Av");
@@ -356,6 +358,11 @@ void SettingsScreen::change(Row r, int dir)
         s.local.night_mode = !s.local.night_mode;
         settings::set_local(s.local);
         evo_audio_set_night(s.local.night_mode);
+        break;
+    case DarkMode:
+        s.local.dark_mode = !s.local.dark_mode;
+        settings::set_local(s.local);
+        evo_agc_vr_set_dark_mode(s.local.dark_mode);
         break;
     case Bitstream:   /* from the next playback */
         s.local.hdmi_bitstream = !s.local.hdmi_bitstream;
@@ -529,8 +536,10 @@ void SettingsScreen::draw(double, float dt)
         m_animating = true;   /* the values change on their own */
     if (!shown(m_row))
         m_row = SeerrOn;      /* turned off under the focus */
-    gfx::fill(gfx::canvas(), kBg);
-    gfx::fill_vgradient({0, 0, gfx::W, 500}, 0x33302048u, 0x00000000u);
+    if (!draw_dark_mode_background()) {
+        gfx::fill(gfx::canvas(), kBg);
+        gfx::fill_vgradient({0, 0, gfx::W, 500}, 0x33302048u, 0x00000000u);
+    }
     gfx::vr_world();   /* PS VR2: the page floats */
 
     const float row_h = 84, head_h = 70, left = 360, width = gfx::W - 2 * left;
