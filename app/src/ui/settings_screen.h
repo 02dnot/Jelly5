@@ -24,6 +24,7 @@ public:
         SwitchUser, SignOut,
         Quality, Version, Upscale, Buffer, AudioLang, SubMode, SubLang, SubSize, SubBackground, Autoplay, StillWatching, AudioDelay, NightMode, Bitstream,
         ThemeMusic,
+        LargePosterBadges,
         SkipIntro, SkipOutro, SkipRecap, SkipPreview, SkipCommercial,   /* "Hopp over": in segments::Type order */
         SeerrOn, SeerrUrl, SeerrAuth, SeerrAccount, SeerrImages, SeerrTest,
         AppLanguage, HomePosters, Ratings, Refresh, VrAuto, VrAmbilight, VrSoftness, Updates, Together, ServerInfo, About, RowCount

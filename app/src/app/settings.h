@@ -41,6 +41,7 @@ struct Local {
     bool vr_auto = true;         /* PS VR2: into VR when the headset goes on, back to the TV when it comes off */
     int vr_softness = 1;         /* PS VR2: 0 Skarp, 1 Balansert, 2 Rolig (thin lines steady as the head moves) */
     bool home_posters = false;   /* Home's library rows as portrait posters (Latest, Recommended, genres, My List) */
+    bool large_poster_badges = false;
     bool show_ratings = true;    /* the ★ score on Home, a title's page and Seerr's (off: none of them) */
     int upscale = 0;             /* EVO_AGC_UPSCALE_*: 0 off, 1 Skarp (FSR 1), 2 AI (Anime4K); video smaller than the screen, SDR only */
     int buffer_s = 30;           /* how far ahead a network stream reads (settings::kBufferChoices); memory caps it too */
@@ -65,6 +66,7 @@ All get();
 void load_local();
 /* Saves the console's settings; max_mbps for the current server. */
 void set_local(const Local &l);
+bool large_poster_badges();
 /* The server signed in to (its Id, else its address): its quality cap from now on. */
 void use_server(const std::string &key);
 /* Reads the account's preferences (after sign-in); dropped unless current() still

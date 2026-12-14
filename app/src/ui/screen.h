@@ -159,7 +159,7 @@ uint32_t seerr_status_color(int status);
 float draw_status_chip(float x, float y, int status, float opacity, float size = 15.f, float max_w = 0);
 /* The same chip with a label and a dot of its own ("Avslått" ...). */
 float draw_label_chip(float x, float y, const char *label, uint32_t color, float opacity, float size = 15.f,
-                      float max_w = 0);
+                      float max_w = 0, bool solid = false);
 /* A note at the top of the screen on a pill of glass (how a request went):
  * opacity 0 draws nothing. */
 void draw_note(const std::string &text, float opacity, uint32_t dot = 0xff30d158u);

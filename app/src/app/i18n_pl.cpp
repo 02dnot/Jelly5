@@ -290,6 +290,7 @@ const std::unordered_map<std::string, const char *> &polish_table()
         {"Spilles om %d s", "Start za %d s"},
         {"Bildefrekvens", "Częstotliwość odświeżania"},
         {"Bilder på Hjem", "Obrazy na stronie głównej"}, {"Plakater", "Plakaty"}, {"Liggende", "Poziome"},
+        {"Store plakatmerker med høy kontrast", "Duże oznaczenia na plakatach o wysokim kontraście"},
         {"60 Hz (TV-en har ikke 120 Hz)", "60 Hz (telewizor nie obsługuje 120 Hz)"},
         {"Se sammen", "Wspólne oglądanie"},
         {"Forlat gruppe", "Opuść grupę"},
