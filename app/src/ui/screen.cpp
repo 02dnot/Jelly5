@@ -5,6 +5,7 @@
 #include "ui/screen.h"
 #include "app/seerr_service.h"
 #include "app/i18n.h"
+#include "app/settings.h"
 #include "seerr/seerr_client.h"
 
 #include "gfx/art.h"
@@ -409,6 +410,27 @@ std::string landscape_blurhash(const jf::Item &it)
     return it.thumb_blurhash.empty() ? it.backdrop_blurhash : it.thumb_blurhash;
 }
 
+namespace {
+
+constexpr float kPosterBadgeInset = 10.f, kPosterBadgeGap = 8.f;
+
+float label_chip_overhead(float size)
+{
+    return 2.28f * size + 8.f;   /* two 0.84-size pads, the 0.6-size dot and its gap */
+}
+
+void draw_badge_background(const gfx::Rect &r, uint32_t tint, float opacity, bool solid)
+{
+    const float radius = r.h / 2;
+    gfx::fill(r, alpha(solid ? 0xff101014u : tint, opacity), radius);
+    if (!solid) {
+        gfx::fill_vgradient(r, alpha(0x3cffffffu, opacity), 0x00000000u, radius);
+        gfx::rim(r, radius, 0.8f * opacity);
+    }
+}
+
+} // namespace
+
 void draw_poster(jf::Client &c, const jf::Item &it, const gfx::Rect &base, float lift, float opacity)
 {
     const float k = 1.f + 0.1f * lift;
@@ -420,48 +442,68 @@ void draw_poster(jf::Client &c, const jf::Item &it, const gfx::Rect &base, float
     /* Without a BlurHash (Seerr's titles; the server's on Emby): glass, the picture
      * fading in over it, and where none is to come its name on the glass. */
     const std::string url = it.external() ? it.ext.poster : poster_url(c, it, 480);
-    if (it.external() || poster_blurhash(it).empty()) {
+    const bool glass_placeholder = it.external() || poster_blurhash(it).empty();
+    if (glass_placeholder) {
         draw_glass_placeholder(r, 14 * k, opacity);
-        if (url.empty() || art::failed(url)) {
-            const float size = std::max(18.f, std::min(28.f, r.w / 9.f)), pad = std::max(14.f, r.w * 0.08f);
-            /* At the top, as far in as from the sides; under the status chip when there is one. */
-            const bool chip = it.ext.request == (int)seerr::RequestStatus::Declined ||
-                              it.ext.request == (int)seerr::RequestStatus::Failed ||
-                              *seerr_status_label(seerr_service::status_of(it));
-            const float top = chip ? 10 + 30 + 12 : pad;   /* the chip: 10 in, 30 high */
-            gfx::text(r.x + pad, r.y + top + size, it.name, {gfx::Bold, size, r.w - 2 * pad, 4, size * 1.22f},
-                      alpha(kText2, opacity));
-        }
         art::draw(r, url, "", 480, 720, 14 * k, opacity, 0);
     } else {
         art::draw(r, url, poster_blurhash(it), 480, 720, 14 * k, opacity);
     }
     /* Where it stands in Seerr (a library item on Seerr's tab too). */
     using RS = seerr::RequestStatus;
-    if (it.ext.request == (int)RS::Declined)   /* "Mine forespørsler": the request's own fate */
-        draw_label_chip(r.x + 10, r.y + 10, T("Avslått"), 0xffff453au, opacity, 15.f, r.w - 20);
+    const char *status_label = "";
+    uint32_t status_color = 0xffff453au;
+    if (it.ext.request == (int)RS::Declined)
+        status_label = T("Avslått");
     else if (it.ext.request == (int)RS::Failed)
-        draw_label_chip(r.x + 10, r.y + 10, T("Feilet"), 0xffff453au, opacity, 15.f, r.w - 20);
-    else if (it.external() || it.ext.tmdb_ref)
-        draw_status_chip(r.x + 10, r.y + 10, seerr_service::status_of(it), opacity, 15.f, r.w - 20);
-    /* Watched: a check; a series with episodes left: how many. Both on a small piece
-     * of glass (tint, sheen, lit rim - no blur: there are dozens on screen). */
-    auto chip = [&](const gfx::Rect &b) {
-        gfx::fill(b, alpha(0x66101014u, opacity), b.h / 2);
-        gfx::fill_vgradient(b, alpha(0x3cffffffu, opacity), 0x00000000u, b.h / 2);
-        gfx::rim(b, b.h / 2, 0.8f * opacity);
-    };
-    if (it.played) {
-        const gfx::Rect b{r.x + r.w - 44, r.y + 10, 34, 34};
-        chip(b);
-        draw_check(b.x + b.w / 2, b.y + b.h / 2, 11, alpha(0xf2ffffffu, opacity));
-    } else if (it.unplayed > 0 && (it.type == "Series" || it.type == "Season")) {
-        const std::string n = it.unplayed > 99 ? "99+" : std::to_string(it.unplayed);
-        const gfx::TextStyle ns{gfx::SemiBold, 17};
-        const float w = std::max(34.f, gfx::text_width(n, ns) + 22);
-        const gfx::Rect b{r.x + r.w - 10 - w, r.y + 10, w, 34};
-        chip(b);
-        gfx::text(b.x + b.w / 2, b.y + 23, n, ns, alpha(0xf2ffffffu, opacity), 1);
+        status_label = T("Feilet");
+    else if (it.external() || it.ext.tmdb_ref) {
+        const int status = seerr_service::status_of(it);
+        status_label = seerr_status_label(status);
+        status_color = seerr_status_color(status);
+    }
+
+    const bool large_badges = settings::large_poster_badges();
+    const float badge_scale = large_badges ? std::clamp(r.w / 96.f, 1.f, 2.f) : 1.f;
+    const float badge_width = r.w - 2.f * kPosterBadgeInset;
+    float status_width = 0.f, status_height = 0.f, badge_bottom = 0.f;
+    if (*status_label) {
+        float size = 15.f * badge_scale;
+        if (large_badges) {
+            const float natural_width = gfx::text_width(status_label, {gfx::SemiBold, size}) + label_chip_overhead(size);
+            /* Keep long translations legible and let short status labels use the full size. */
+            size = std::clamp(size * (badge_width - 8.f) / (natural_width - 8.f), 15.f, size);
+        }
+        status_width = draw_label_chip(r.x + kPosterBadgeInset, r.y + kPosterBadgeInset, status_label,
+                                       status_color, opacity, size, badge_width, large_badges);
+        status_height = size * 2.f;
+        badge_bottom = kPosterBadgeInset + status_height;
+    }
+
+    const bool show_count = it.unplayed > 0 && (it.type == "Series" || it.type == "Season");
+    if (it.played || show_count) {
+        const float h = 34.f * badge_scale;
+        const gfx::TextStyle ns{gfx::SemiBold, 17.f * badge_scale};
+        const std::string count = it.played ? "" : it.unplayed > 99 ? "99+" : std::to_string(it.unplayed);
+        const float w = it.played ? h : std::max(h, gfx::text_width(count, ns) + 22.f * badge_scale);
+        float y = kPosterBadgeInset;
+        if (large_badges && status_width > 0.f && status_width + kPosterBadgeGap + w > badge_width)
+            y += status_height + kPosterBadgeGap;
+        const gfx::Rect b{r.x + r.w - kPosterBadgeInset - w, r.y + y, w, h};
+        draw_badge_background(b, 0x66101014u, opacity, large_badges);
+        const uint32_t ink = alpha(large_badges ? 0xffffffffu : 0xf2ffffffu, opacity);
+        if (it.played)
+            draw_check(b.x + b.w / 2, b.y + b.h / 2, 11.f * badge_scale, ink);
+        else
+            gfx::text(b.x + b.w / 2, b.y + 23.f * badge_scale, count, ns, ink, 1);
+        if (large_badges)
+            badge_bottom = std::max(badge_bottom, y + h);
+    }
+    if (glass_placeholder && (url.empty() || art::failed(url))) {
+        const float size = std::clamp(r.w / 9.f, 18.f, 28.f), pad = std::max(14.f, r.w * 0.08f);
+        const float top = badge_bottom > 0.f ? badge_bottom + 12.f : pad;
+        gfx::text(r.x + pad, r.y + top + size, it.name, {gfx::Bold, size, r.w - 2 * pad, 4, size * 1.22f},
+                  alpha(kText2, opacity));
     }
     if (it.played_percent > 0 && it.played_percent < 100) {
         gfx::fill({r.x + 14, r.y + r.h - 20, r.w - 28, 6}, alpha(0x47ffffffu, opacity), 3);
@@ -513,17 +555,16 @@ float draw_status_chip(float x, float y, int status, float a, float size, float 
     return draw_label_chip(x, y, label, seerr_status_color(status), a, size, max_w);
 }
 
-float draw_label_chip(float x, float y, const char *label, uint32_t color, float a, float size, float max_w)
+float draw_label_chip(float x, float y, const char *label, uint32_t color, float a, float size, float max_w, bool solid)
 {
     /* The poster chips' glass (a tint, a sheen, a lit rim; no blur), a dot of its colour;
      * max_w: the poster's room (the label ends in an ellipsis past it). */
     const float h = size * 2.f, d = size * 0.6f, pad = h * 0.42f;
-    const gfx::TextStyle ts{gfx::SemiBold, size, max_w > 0 ? max_w - (pad + d + 8 + pad) : 0};
-    const float w = pad + d + 8 + gfx::text_width(label, ts) + pad;
+    const float overhead = label_chip_overhead(size);
+    const gfx::TextStyle ts{gfx::SemiBold, size, max_w > 0 ? std::max(1.f, max_w - overhead) : 0.f};
+    const float w = overhead + gfx::text_width(label, ts);
     const gfx::Rect b{x, y, w, h};
-    gfx::fill(b, alpha(0x99101014u, a), h / 2);
-    gfx::fill_vgradient(b, alpha(0x3cffffffu, a), 0x00000000u, h / 2);
-    gfx::rim(b, h / 2, 0.8f * a);
+    draw_badge_background(b, 0x99101014u, a, solid);
     gfx::fill({x + pad, y + h / 2 - d / 2, d, d}, alpha(color, a), d / 2);
     gfx::text(x + pad + d + 8, y + h / 2 + size * 0.36f, label, ts, alpha(kText, a));
     return w;
