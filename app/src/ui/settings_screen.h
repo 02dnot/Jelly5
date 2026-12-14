@@ -22,7 +22,8 @@ class SettingsScreen : public Screen {
 public:
     enum Row {
         SwitchUser, SignOut,
-        Quality, Version, Upscale, Buffer, AudioLang, SubMode, SubLang, SubSize, SubBackground, Autoplay, StillWatching, AudioDelay, NightMode, Bitstream,
+        Quality, Version, Upscale, Buffer, AudioLang, SubMode, SubLang, SubSize, SubBackground, Autoplay, StillWatching, AudioDelay,
+        NightMode, DarkMode, Bitstream,
         ThemeMusic,
         SkipIntro, SkipOutro, SkipRecap, SkipPreview, SkipCommercial,   /* "Hopp over": in segments::Type order */
         SeerrOn, SeerrUrl, SeerrAuth, SeerrAccount, SeerrImages, SeerrTest,

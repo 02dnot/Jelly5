@@ -9,6 +9,7 @@
 #include "ui/livetv.h"
 
 #include "app/i18n.h"
+#include "app/settings.h"
 #include "gfx/art.h"
 #include "gfx/gfx.h"
 #include "nuvio_input.h"
@@ -626,14 +627,16 @@ void LiveTv::draw_hero_item(const std::string &id, const jf::Item *p, const jf::
         ch = &named;
     }
 
-    /* The programme's picture, large on the right, fading into the page. */
-    const std::string url = p ? program_art(m_client, *p, 1280) : std::string();
-    const gfx::Rect pic{780, 0, gfx::W - 780, (gfx::W - 780) * 9.f / 16.f};
-    if (!url.empty() && !art::failed(url)) {
-        art::draw(pic, url, p->primary_blurhash, 1280, 720, 0, a * 0.9f, kBg);
-        gfx::fill_hgradient({pic.x, 0, 520, pic.h}, kBg, alpha(kBg, 0.f));
-        gfx::fill_vgradient({pic.x, pic.h - 300, pic.w, 300}, alpha(kBg, 0.f), kBg);
-        gfx::fill_vgradient({pic.x, 0, pic.w, 200}, alpha(kBg, 0.55f), alpha(kBg, 0.f));
+    if (!settings::dark_mode()) {
+        /* The programme's picture, large on the right, fading into the page. */
+        const std::string url = p ? program_art(m_client, *p, 1280) : std::string();
+        const gfx::Rect pic{780, 0, gfx::W - 780, (gfx::W - 780) * 9.f / 16.f};
+        if (!url.empty() && !art::failed(url)) {
+            art::draw(pic, url, p->primary_blurhash, 1280, 720, 0, a * 0.9f, kBg);
+            gfx::fill_hgradient({pic.x, 0, 520, pic.h}, kBg, alpha(kBg, 0.f));
+            gfx::fill_vgradient({pic.x, pic.h - 300, pic.w, 300}, alpha(kBg, 0.f), kBg);
+            gfx::fill_vgradient({pic.x, 0, pic.w, 200}, alpha(kBg, 0.55f), alpha(kBg, 0.f));
+        }
     }
 
     /* The channel: its logo and number. */
@@ -1109,7 +1112,8 @@ void LiveTv::draw(double now, float dt)
     }
 
     const gfx::Rect full = gfx::canvas();   /* (PS VR2: past the canvas's edges too) */
-    gfx::fill(full, kBg);
+    if (!draw_dark_mode_background(full))
+        gfx::fill(full, kBg);
     gfx::vr_world();   /* PS VR2: the page floats */
     if (m_filter == Recordings && !has_recordings())
         m_filter = All;   /* (the right to record went, and nothing is recorded) */
@@ -1148,14 +1152,16 @@ void draw_tuning(const std::string &channel_id, const std::string &fallback_name
     if (!p && ch)
         p = ch->now_on();
     const gfx::Rect full{0, 0, gfx::W, gfx::H};
-    gfx::fill(full, alpha(0xff080b10u, a));
-    /* What airs, faint: such pictures often spell out their title, which is written below. */
-    const std::string pic = p ? livetv::picture_url(*p, 1920) : std::string();
-    if (const gfx::Texture *tex = pic.empty() ? nullptr : art::get(pic, 1920, 1080))
-        gfx::image(full, tex, 0.3f * a, 0, true);
-    gfx::fill_vgradient({0, 0, gfx::W, 378}, alpha(0x4d000000u, a), alpha(0x99000000u, a));
-    gfx::fill_vgradient({0, 378, gfx::W, 378}, alpha(0x99000000u, a), alpha(0xcc000000u, a));
-    gfx::fill_vgradient({0, 756, gfx::W, 324}, alpha(0xcc000000u, a), alpha(0xe6000000u, a));
+    if (!draw_dark_mode_background(full, a)) {
+        gfx::fill(full, alpha(0xff080b10u, a));
+        /* What airs, faint: such pictures often spell out their title, which is written below. */
+        const std::string pic = p ? livetv::picture_url(*p, 1920) : std::string();
+        if (const gfx::Texture *tex = pic.empty() ? nullptr : art::get(pic, 1920, 1080))
+            gfx::image(full, tex, 0.3f * a, 0, true);
+        gfx::fill_vgradient({0, 0, gfx::W, 378}, alpha(0x4d000000u, a), alpha(0x99000000u, a));
+        gfx::fill_vgradient({0, 378, gfx::W, 378}, alpha(0x99000000u, a), alpha(0xcc000000u, a));
+        gfx::fill_vgradient({0, 756, gfx::W, 324}, alpha(0xcc000000u, a), alpha(0xe6000000u, a));
+    }
     const float y = gfx::H / 2 - 40;
     if (ch)
         draw_logo_fit(livetv::logo_url(*ch, 400), {gfx::W / 2 - 130, y - 60 - 120, 260, 120}, a);

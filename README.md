@@ -40,6 +40,7 @@ Jelly5 brings your Jellyfin or Emby library to the PS5 as a real app: a fast, sh
 - Title pages with logo art, cast, seasons and episodes, trailers, extras and theme music, and *Tilfeldig* (shuffle) on a series: a random episode, then the rest of the series in random order
 - Movie, TV and music libraries with sorting, filters and A–Z jumping, and search across everything
 - Several users and servers, a screensaver from your own backdrops, and a liquid-glass look throughout
+- Use black background (dark mode) in Settings → Playback for black backgrounds and a small corner logo on the screensaver
 - In all 27 of the PS5's system languages, following the PS5's language (or a choice in Settings): English, Norwegian, German, French, Spanish, Italian, Portuguese, Dutch, Swedish, Danish, Finnish, Polish, Czech, Hungarian, Romanian, Greek, Russian, Ukrainian, Turkish, Arabic, Japanese, Korean, Chinese (Traditional and Simplified), Thai, Vietnamese and Indonesian
 
 **Playback**

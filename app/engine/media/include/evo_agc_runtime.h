@@ -367,6 +367,7 @@ void evo_agc_vr_set_submit(void (*submit)(void));
 void evo_agc_vr_set_scene(int cinema, int stereo);
 /* The room lit by the picture's edges (ambilight), on by default. */
 void evo_agc_vr_set_ambilight(int on);
+void evo_agc_vr_set_dark_mode(int on);
 /* How the screen is filtered: 0 sharp, 1 balanced (default), 2 steady. */
 void evo_agc_vr_set_softness(int softness);
 /* A film's screen width in degrees, and whether screens are curved. */

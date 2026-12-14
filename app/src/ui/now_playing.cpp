@@ -111,7 +111,8 @@ void NowPlaying::draw(double now, float dt)
 {
     m_enter.step(dt, 9.f);
     if (!refresh() || !m_req) {
-        gfx::fill({0, 0, gfx::W, gfx::H}, kBg);
+        if (!draw_dark_mode_background())
+            gfx::fill(gfx::canvas(), kBg);
         return;
     }
     m_st.now = now;

@@ -46,6 +46,7 @@ struct Local {
     int buffer_s = 30;           /* how far ahead a network stream reads (settings::kBufferChoices); memory caps it too */
     int audio_delay_ms = 0;      /* the sound system's delay: the picture waits this long (A/V sync) */
     bool night_mode = false;     /* compress loud and quiet together, dialogue lifted */
+    bool dark_mode = false;      /* plain black backgrounds and screensaver */
     bool hdmi_bitstream = false; /* Dolby Digital (Plus) and DTS to the TV/receiver undecoded (jelly5_bitstream) */
     bool theme_music = true;     /* a title's theme song, quietly, on its page */
     bool ask_version = false;    /* Play on the page of a title with several versions: the list of them first (off: the best plays) */
@@ -62,6 +63,7 @@ struct All {
 
 /* The current settings (thread-safe copy). */
 All get();
+bool dark_mode();
 void load_local();
 /* Saves the console's settings; max_mbps for the current server. */
 void set_local(const Local &l);

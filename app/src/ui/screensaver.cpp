@@ -29,12 +29,21 @@ void Screensaver::start(std::vector<Slide> slides, double now)
     m_on = !m_slides.empty();
 }
 
-void Screensaver::draw(double now)
+void Screensaver::start_dark_mode()
+{
+    m_slides.clear();
+    m_on = true;
+}
+
+bool Screensaver::draw(double now)
 {
     const gfx::Rect full{0, 0, gfx::W, gfx::H};
     gfx::fill(full, 0xff000000u);
-    if (m_slides.empty())
-        return;
+    if (m_slides.empty()) {
+        constexpr float size = 26.f, margin = 52.f;
+        draw_brand(gfx::W - margin - brand_width(size), gfx::H - margin, size, 0.55f);
+        return false;
+    }
     /* The next slide waits for its picture; then it crossfades in. */
     const size_t next = (m_index + 1) % m_slides.size();
     const gfx::Texture *cur = art::get(m_slides[m_index].url, 1920, 1080);
@@ -66,6 +75,7 @@ void Screensaver::draw(double now)
     char clock[8];
     std::snprintf(clock, sizeof clock, "%02d:%02d", tm.tm_hour, tm.tm_min);
     gfx::text(gfx::W - kPad, gfx::H - 76, clock, {gfx::SemiBold, 64}, alpha(kText, wake * 0.9f), 2);
+    return true;
 }
 
 } // namespace ui

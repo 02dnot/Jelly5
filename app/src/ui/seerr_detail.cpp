@@ -381,24 +381,28 @@ void SeerrDetail::draw(double now, float dt)
 
     /* Backdrop and scrims, as the library's page. */
     const gfx::Rect full = gfx::canvas();   /* (PS VR2: past the canvas's edges too) */
-    gfx::fill(full, kBg);
-    /* The page's own backdrop at full size (the screen is 4K; w1280 was three times
-     * enlarged); the row's lighter one until the details come. */
-    std::string backdrop = m_loaded && !t.backdrop.empty() ? seerr_service::image_url(t.backdrop, "original")
-                                                           : m_item.ext.backdrop;
-    if (m_loaded && (art::failed(backdrop) || !art::get(backdrop, 1920, 1080)) && !m_item.ext.backdrop.empty() &&
-        art::get(m_item.ext.backdrop, 1920, 1080))
-        backdrop = m_item.ext.backdrop;   /* the full one still on its way: keep showing the row's */
-    if (backdrop.empty() || art::failed(backdrop))
-        draw_title_card(full, "", m_item.ext.tmdb_id, 0, 0.6f);   /* its colours, at least */
-    else
-        art::draw(full, backdrop, "", 1920, 1080, 0, 1.f, 0);
-    if (!gfx::vr_world()) {   /* PS VR2: the backdrop is the world behind; the page floats */
-        gfx::fill_hgradient({0, 0, 576, gfx::H}, alpha(kBg, 0.92f), alpha(kBg, 0.72f));
-        gfx::fill_hgradient({576, 0, 538, gfx::H}, alpha(kBg, 0.72f), alpha(kBg, 0.2f));
-        gfx::fill_hgradient({1114, 0, 326, gfx::H}, alpha(kBg, 0.2f), alpha(kBg, 0.f));
-        gfx::fill_vgradient({0, 486, gfx::W, 356}, alpha(kBg, 0.f), alpha(kBg, 0.85f));
-        gfx::fill_vgradient({0, 842, gfx::W, 238}, alpha(kBg, 0.85f), kBg);
+    if (!draw_dark_mode_background(full)) {
+        gfx::fill(full, kBg);
+        /* The page's own backdrop at full size (the screen is 4K; w1280 was three times
+         * enlarged); the row's lighter one until the details come. */
+        std::string backdrop = m_loaded && !t.backdrop.empty() ? seerr_service::image_url(t.backdrop, "original")
+                                                               : m_item.ext.backdrop;
+        if (m_loaded && (art::failed(backdrop) || !art::get(backdrop, 1920, 1080)) && !m_item.ext.backdrop.empty() &&
+            art::get(m_item.ext.backdrop, 1920, 1080))
+            backdrop = m_item.ext.backdrop;   /* the full one still on its way: keep showing the row's */
+        if (backdrop.empty() || art::failed(backdrop))
+            draw_title_card(full, "", m_item.ext.tmdb_id, 0, 0.6f);   /* its colours, at least */
+        else
+            art::draw(full, backdrop, "", 1920, 1080, 0, 1.f, 0);
+        if (!gfx::vr_world()) {   /* PS VR2: the backdrop is the world behind; the page floats */
+            gfx::fill_hgradient({0, 0, 576, gfx::H}, alpha(kBg, 0.92f), alpha(kBg, 0.72f));
+            gfx::fill_hgradient({576, 0, 538, gfx::H}, alpha(kBg, 0.72f), alpha(kBg, 0.2f));
+            gfx::fill_hgradient({1114, 0, 326, gfx::H}, alpha(kBg, 0.2f), alpha(kBg, 0.f));
+            gfx::fill_vgradient({0, 486, gfx::W, 356}, alpha(kBg, 0.f), alpha(kBg, 0.85f));
+            gfx::fill_vgradient({0, 842, gfx::W, 238}, alpha(kBg, 0.85f), kBg);
+        }
+    } else {
+        gfx::vr_world();
     }
 
     /* The text waits for the details (0.6 s at most), then fades in as one. */

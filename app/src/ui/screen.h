@@ -26,6 +26,8 @@ constexpr uint32_t kText2 = 0xadebebf5;
 constexpr uint32_t kText3 = 0x6bebebf5;
 
 uint32_t alpha(uint32_t c, float a);
+/* Paints the backdrop in dark mode. Returns true when it replaces the usual background. */
+bool draw_dark_mode_background(const gfx::Rect &rect = gfx::canvas(), float opacity = 1.f);
 
 /* What the viewer changed on a title (written to Jellyfin by the app; screens
  * apply it to their own lists at once). */

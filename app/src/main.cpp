@@ -2096,10 +2096,12 @@ void draw_launch(double t, float a, const std::string &title, const std::string 
         first = t;
     const double age = t - first;
     gfx::push_opacity(a);
-    if (const gfx::Texture *bg = ui::launch_backdrop())
-        gfx::image({0, 0, gfx::W, gfx::H}, bg, 1.f, 0, true);
-    else
-        gfx::fill({0, 0, gfx::W, gfx::H}, 0xff07070cu);
+    if (!ui::draw_dark_mode_background()) {
+        if (const gfx::Texture *bg = ui::launch_backdrop())
+            gfx::image({0, 0, gfx::W, gfx::H}, bg, 1.f, 0, true);
+        else
+            gfx::fill({0, 0, gfx::W, gfx::H}, 0xff07070cu);
+    }
     gfx::push_opacity(ui::smoothstep(std::min(1.f, (float)age / 0.6f)));   /* the mark fades in */
     ui::draw_brand(gfx::W / 2 - ui::brand_width(110) / 2, 560, 110);
     gfx::pop_opacity();
@@ -2254,11 +2256,11 @@ bool draw_frame(double t, float dt)
         gfx::vr_world();
     bool animating = true;
     if (s_saver.on() && phase == Phase::Home) {
-        s_saver.draw(t);
+        const bool moving = s_saver.draw(t);
         if (vr_room)
             gfx::vr_scene_end();
         gfx::end_frame();
-        return true;
+        return moving;
     }
     static double s_since = 0;   /* when the phase on screen began */
     static Phase s_was = Phase::Gate;
@@ -2576,7 +2578,7 @@ void play(jf::Item item, bool from_start, bool shuffle = false, const std::vecto
      * and the art it is about to ask for is already being fetched. */
     const std::string backdrop = s_client->image_url(item.backdrop_owner, "Backdrop", item.backdrop_tag, 1920);
 
-    if (!backdrop.empty())
+    if (!settings::dark_mode() && !backdrop.empty())
         ui_image_request(backdrop.c_str(), 1920, 1080, 0);
     if (item.type == "TvChannel") {   /* a channel: the tuning screen, as the player carries it on */
         ui::show_tuning(item.id, item.name);
@@ -2586,26 +2588,28 @@ void play(jf::Item item, bool from_start, bool shuffle = false, const std::vecto
     }
     gfx::begin_frame();
     const gfx::Rect full{0, 0, gfx::W, gfx::H};
-    if (item.type == "Audio") {   /* the music screen's ground: its colour and the cover's hues */
-        gfx::fill(full, ui::kBg);
-        const std::string &hash = !item.album_blurhash.empty() ? item.album_blurhash : item.primary_blurhash;
-        if (const gfx::Texture *bh = art::blurhash(hash))
-            gfx::image(full, bh, 0.55f, 0, true);
-        gfx::fill_hgradient(full, 0x8c07070au, 0xd907070au);
-    } else if (gfx::vr_scene_begin()) {   /* PS VR2: the player's opening room, as it will draw it */
-        gfx::vr_world();
-        ui::vr_room_glow(item.backdrop_blurhash, 1.f);
-        gfx::vr_depth(-3.5f);
-        if (const gfx::Texture *t = art::get(backdrop, 1920, 1080))
-            gfx::image({-480, -270, 2880, 1620}, t, 0.92f, 0, true);
-        gfx::vr_scene_end();
-    } else {
-        gfx::fill(full, 0xff080b10u);
-        if (const gfx::Texture *t = art::get(backdrop, 1920, 1080))
-            gfx::image(full, t, 0.92f, 0, true);
-        gfx::fill_vgradient({0, 0, gfx::W, 378}, 0x4d000000u, 0x99000000u);
-        gfx::fill_vgradient({0, 378, gfx::W, 378}, 0x99000000u, 0xcc000000u);
-        gfx::fill_vgradient({0, 756, gfx::W, 324}, 0xcc000000u, 0xe6000000u);
+    if (!ui::draw_dark_mode_background(full)) {
+        if (item.type == "Audio") {   /* the music screen's ground: its colour and the cover's hues */
+            gfx::fill(full, ui::kBg);
+            const std::string &hash = !item.album_blurhash.empty() ? item.album_blurhash : item.primary_blurhash;
+            if (const gfx::Texture *bh = art::blurhash(hash))
+                gfx::image(full, bh, 0.55f, 0, true);
+            gfx::fill_hgradient(full, 0x8c07070au, 0xd907070au);
+        } else if (gfx::vr_scene_begin()) {   /* PS VR2: the player's opening room, as it will draw it */
+            gfx::vr_world();
+            ui::vr_room_glow(item.backdrop_blurhash, 1.f);
+            gfx::vr_depth(-3.5f);
+            if (const gfx::Texture *t = art::get(backdrop, 1920, 1080))
+                gfx::image({-480, -270, 2880, 1620}, t, 0.92f, 0, true);
+            gfx::vr_scene_end();
+        } else {
+            gfx::fill(full, 0xff080b10u);
+            if (const gfx::Texture *t = art::get(backdrop, 1920, 1080))
+                gfx::image(full, t, 0.92f, 0, true);
+            gfx::fill_vgradient({0, 0, gfx::W, 378}, 0x4d000000u, 0x99000000u);
+            gfx::fill_vgradient({0, 378, gfx::W, 378}, 0x99000000u, 0xcc000000u);
+            gfx::fill_vgradient({0, 756, gfx::W, 324}, 0xcc000000u, 0xe6000000u);
+        }
     }
     gfx::end_frame();
 
@@ -2749,7 +2753,11 @@ int main()
     settings::load_local();
     accounts::set_ps5_user(s_user);   /* each PS5 user keeps their own Jellyfin account */
     i18n::set_choice(settings::get().local.language);
-    evo_agc_vr_set_ambilight(settings::get().local.vr_ambilight ? 1 : 0);
+    {
+        const settings::Local local = settings::get().local;
+        evo_agc_vr_set_ambilight(local.vr_ambilight);
+        evo_agc_vr_set_dark_mode(local.dark_mode);
+    }
     evo_agc_vr_set_softness(settings::get().local.vr_softness);
     {
         static const float k_film_deg[4] = {48.f, 64.f, 80.f, 96.f};
@@ -2838,7 +2846,10 @@ int main()
                 animating = true;
             }
         } else if (!s_saver.on() && phase == Phase::Home && !ime::active() && now_s() - last_input > kSaverAfter) {
-            s_saver.start(saver_slides(), now_s() - t0);
+            if (settings::dark_mode())
+                s_saver.start_dark_mode();
+            else
+                s_saver.start(saver_slides(), now_s() - t0);
             animating = true;
         }
 
