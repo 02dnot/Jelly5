@@ -18,6 +18,7 @@ FIXED = [
     ("font_roboto_bold", "assets/fonts/Roboto-Bold.ttf"),
     ("font_naskh_regular", "assets/fonts/NotoNaskhArabicUI-Regular.ttf"),
     ("font_naskh_bold", "assets/fonts/NotoNaskhArabicUI-Bold.ttf"),
+    ("font_noto_hebrew", "assets/fonts/NotoSansHebrew-Regular.ttf"),
     ("font_noto_emoji", "assets/fonts/NotoEmoji.ttf"),
     # Jelly5: symbols the other fonts lack (♪ ♫ ...), a subset of Noto Sans Symbols (SIL OFL)
     ("font_noto_symbols", "assets/fonts/NotoSansSymbols-Subset.ttf"),

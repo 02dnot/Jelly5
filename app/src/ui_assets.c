@@ -72,6 +72,14 @@ ui_asset ui_asset_font_naskh_bold(void)
     return a;
 }
 
+__asm__(".section .rodata\n.balign 16\n.global nuvio_blob_font_noto_hebrew\nnuvio_blob_font_noto_hebrew:\n.incbin \"assets/fonts/NotoSansHebrew-Regular.ttf\"\n.byte 0\n.global nuvio_blob_font_noto_hebrew_end\nnuvio_blob_font_noto_hebrew_end:\n.previous\n");
+extern const uint8_t nuvio_blob_font_noto_hebrew[], nuvio_blob_font_noto_hebrew_end[];
+ui_asset ui_asset_font_noto_hebrew(void)
+{
+    ui_asset a = {nuvio_blob_font_noto_hebrew, (size_t)(nuvio_blob_font_noto_hebrew_end - nuvio_blob_font_noto_hebrew) - 1};
+    return a;
+}
+
 __asm__(".section .rodata\n.balign 16\n.global nuvio_blob_font_noto_emoji\nnuvio_blob_font_noto_emoji:\n.incbin \"assets/fonts/NotoEmoji.ttf\"\n.byte 0\n.global nuvio_blob_font_noto_emoji_end\nnuvio_blob_font_noto_emoji_end:\n.previous\n");
 extern const uint8_t nuvio_blob_font_noto_emoji[], nuvio_blob_font_noto_emoji_end[];
 ui_asset ui_asset_font_noto_emoji(void)

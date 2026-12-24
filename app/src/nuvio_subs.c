@@ -283,17 +283,25 @@ static const char *add_system_font(int f)
  * Japanese, Korean, Chinese and Thai: their system fonts were added, but no
  * style named them.  A track whose language needs a font is pointed at it;
  * Roboto stays the default, so Latin and digits in the same cue keep their own. */
+static const char *const k_hebrew_family = "Noto Sans Hebrew";
 static const char *const k_arabic_family = "Noto Naskh Arabic UI";
 static const char *const k_arabic_langs[] = {
     "ar", "ara", "fa", "fas", "per", "ur", "urd", "ps", "pus",
     "ku", "kur", "ckb", "sd", "snd", "ug", "uig",
 };
 
+static int hebrew_lang(const char *lang)
+{
+    return lang && (lang_is(lang, "he") || lang_is(lang, "heb") || lang_is(lang, "iw"));
+}
+
 /* Caller holds s_lock (a system font may be added). */
 static const char *sub_family_for_lang(const char *lang)
 {
     if (!lang || !*lang)
         return NULL;
+    if (hebrew_lang(lang))
+        return k_hebrew_family;
     /* "arm" is Armenian, "fao" Faroese. */
     for (unsigned i = 0; i < sizeof k_arabic_langs / sizeof k_arabic_langs[0]; i++)
         if (lang_is(lang, k_arabic_langs[i]))
@@ -301,8 +309,9 @@ static const char *sub_family_for_lang(const char *lang)
     return add_system_font(sys_font_for_lang(lang));
 }
 
-/* The script a cue is written in, for a track nothing tagged with a language:
- * -2 Arabic, a SYS_* font, or -1 (Latin and the rest: Roboto). Kana is
+enum { SCRIPT_HEBREW = -3, SCRIPT_ARABIC = -2, SCRIPT_DEFAULT = -1 };
+
+/* Detect the cue script when the language tag does not identify a font. Kana is
  * Japanese, Hangul Korean; Han alone is taken as Chinese. */
 static int utf8_script(const char *s, size_t n)
 {
@@ -322,12 +331,14 @@ static int utf8_script(const char *s, size_t n)
             cp = (cp << 6) | (uint32_t)(p[i + k] & 0x3f);
         }
         i += ok ? len - 1 : 0;
-        if (!ok || cp < 0x0600)
+        if (!ok || cp < 0x0590)
             continue;
+        if ((cp >= 0x0590 && cp <= 0x05ff) || (cp >= 0xfb1d && cp <= 0xfb4f))
+            return SCRIPT_HEBREW;
         if ((cp >= 0x0600 && cp <= 0x06ff) || (cp >= 0x0750 && cp <= 0x077f) ||
             (cp >= 0x08a0 && cp <= 0x08ff) || (cp >= 0xfb50 && cp <= 0xfdff) ||
             (cp >= 0xfe70 && cp <= 0xfeff))
-            return -2;
+            return SCRIPT_ARABIC;
         if (cp >= 0x0e00 && cp <= 0x0e7f)
             return SYS_TH;
         if ((cp >= 0x3040 && cp <= 0x30ff) || (cp >= 0x31f0 && cp <= 0x31ff) ||
@@ -339,7 +350,7 @@ static int utf8_script(const char *s, size_t n)
         if ((cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0x3400 && cp <= 0x4dbf))
             han = 1;
     }
-    return han ? SYS_ZH : -1;
+    return han ? SYS_ZH : SCRIPT_DEFAULT;
 }
 
 /* What the cues themselves say. Han is decided only after every cue, since
@@ -351,7 +362,9 @@ static const char *cues_family(const strack *t)
         if (!t->ass->events[i].Text)
             continue;
         const int s = utf8_script(t->ass->events[i].Text, 4096);
-        if (s == -2)
+        if (s == SCRIPT_HEBREW)
+            return k_hebrew_family;
+        if (s == SCRIPT_ARABIC)
             return k_arabic_family;
         if (s == SYS_ZH)
             han = 1;
@@ -388,6 +401,12 @@ static void track_font(strack *t)
         return;                       /* Latin: Roboto already covers it */
     for (int i = 0; i < t->ass->n_styles; i++) {
         ASS_Style *s = &t->ass->styles[i];
+        /* libass uses first-strong direction for Encoding -1. Preserve
+         * the encoding of authored ASS styles. */
+        if (!t->ass_raw && family == k_hebrew_family && s->Encoding != -1) {
+            s->Encoding = -1;
+            s_style_gen++;
+        }
         if (s->FontName && !strcmp(s->FontName, family))
             continue;
         char *dup = strdup(family);
@@ -517,6 +536,7 @@ static int setup_renderer(void)
     add_font_asset("Roboto-Bold.ttf", ui_asset_font_roboto_bold());
     add_font_asset("NotoNaskhArabicUI-Regular.ttf", ui_asset_font_naskh_regular());
     add_font_asset("NotoNaskhArabicUI-Bold.ttf", ui_asset_font_naskh_bold());
+    add_font_asset("NotoSansHebrew-Regular.ttf", ui_asset_font_noto_hebrew());
     add_font_asset("NotoSansSymbols-Subset.ttf", ui_asset_font_noto_symbols());   /* Jelly5: ♪ in lyrics */
     add_font_asset("Inter-Regular.ttf", ui_asset_font_inter_regular());
     load_symbol_set();
@@ -1131,13 +1151,15 @@ static const char *charset_for(const char *lang)
         {"ar", "CP1256"}, {"fa", "CP1256"}, {"ur", "CP1256"},
         {"ru", "CP1251"}, {"uk", "CP1251"}, {"bg", "CP1251"}, {"sr", "CP1251"}, {"mk", "CP1251"},
         {"be", "CP1251"},
-        {"el", "CP1253"}, {"he", "CP1255"}, {"iw", "CP1255"}, {"tr", "CP1254"},
+        {"el", "CP1253"}, {"tr", "CP1254"},
         {"pl", "CP1250"}, {"cs", "CP1250"}, {"sk", "CP1250"}, {"hu", "CP1250"}, {"ro", "CP1250"},
         {"hr", "CP1250"}, {"sl", "CP1250"}, {"bs", "CP1250"},
         {"lt", "CP1257"}, {"lv", "CP1257"}, {"et", "CP1257"},
         {"vi", "CP1258"}, {"th", "CP874"},
         {"zh", "GB18030"}, {"ja", "SHIFT_JIS"}, {"ko", "CP949"},
     };
+    if (hebrew_lang(lang))
+        return "CP1255";
     for (unsigned i = 0; lang && i < sizeof k / sizeof k[0]; i++)
         if (!strncasecmp(lang, k[i].l, 2))
             return k[i].cs;

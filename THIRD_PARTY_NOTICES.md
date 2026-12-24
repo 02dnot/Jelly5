@@ -32,7 +32,7 @@ distributed. Their original copyright notices are kept in the source files.
 | --- | --- |
 | Inter | SIL Open Font License 1.1 (`app/assets/fonts/Inter-LICENSE.txt`) |
 | Roboto | Apache-2.0 (`app/assets/fonts/Roboto-NOTICE.txt`) |
-| Noto Emoji, Noto Naskh Arabic UI, Noto Sans Symbols (subset) | SIL Open Font License 1.1 (`app/assets/fonts/*-OFL.txt`, `*-NOTICE.txt`) |
+| Noto Emoji, Noto Naskh Arabic UI, Noto Sans Hebrew, Noto Sans Symbols (subset) | SIL Open Font License 1.1 (`app/assets/fonts/*-OFL.txt`, `*-NOTICE.txt`) |
 
 ## Libraries linked into the program
 
