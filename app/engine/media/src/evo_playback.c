@@ -738,22 +738,29 @@ int decode_next_video_frame(void)
             }
             if (!s_eof_drained) {
                 s_eof_drained = 1;
-                evo_vdec_send(g_vdec, NULL, 0, INT64_MIN);
+                evo_vdec_send(g_vdec, NULL, 0, INT64_MIN, INT64_MIN);
                 continue;
             }
             return 0;
         }
 
         int64_t send_pts_us = INT64_MIN;
+        int64_t send_dts_us = INT64_MIN;
         if (video_video_pending_pkt->pts != AV_NOPTS_VALUE && play_fmt &&
             video_stream_index >= 0)
             send_pts_us = av_rescale_q(
                 video_video_pending_pkt->pts,
                 play_fmt->streams[video_stream_index]->time_base,
                 (AVRational){ 1, 1000000 });
+        if (video_video_pending_pkt->dts != AV_NOPTS_VALUE && play_fmt &&
+            video_stream_index >= 0)
+            send_dts_us = av_rescale_q(
+                video_video_pending_pkt->dts,
+                play_fmt->streams[video_stream_index]->time_base,
+                (AVRational){ 1, 1000000 });
 
         int send_ret = evo_vdec_send(g_vdec, video_video_pending_pkt->data,
-                                     video_video_pending_pkt->size, send_pts_us);
+                                     video_video_pending_pkt->size, send_pts_us, send_dts_us);
 
         if (send_ret == 0) {
             if (video_video_pending_pkt->flags & AV_PKT_FLAG_KEY)

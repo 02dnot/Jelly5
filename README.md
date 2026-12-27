@@ -225,6 +225,7 @@ Tests run on the build machine (they need libcurl's headers: `libcurl4-openssl-d
 - `app/tests/host/run.sh`: the client against your Jellyfin server (`JF_URL`, `JF_USER`, `JF_PASS` in `.env.local`); `run.sh emby` against Emby (`EMBY_URL`, `EMBY_USER`, `EMBY_PASS`)
 - `app/tests/host/seerr.sh`: the Seerr client (`SEERR_URL`); it sends no request unless given `--for-real`
 - `app/tests/host/routes.sh`: no server needed; checks that every Jellyfin request is the same as on `main`
+- `app/tests/host/avi_pts.sh`: no server needed, only FFmpeg; every picture of an AVI gets its own time
 - `app/tests/host/home_sections.sh`: no server needed; how Jellyfin's home-screen order is read
 
 ## Credits
