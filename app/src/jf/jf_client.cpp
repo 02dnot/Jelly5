@@ -415,6 +415,7 @@ Client::Client(std::string server, std::string device_id, std::string device_nam
 {
     while (!server_.empty() && server_.back() == '/')
         server_.pop_back();
+    set_error("");   /* the lock's first use, while the system surely has memory (see set_error) */
 }
 
 std::vector<std::string> server_candidates(std::string typed)
