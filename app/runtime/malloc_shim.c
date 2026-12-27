@@ -31,11 +31,13 @@
  * get_buffer() failures and a desynced demuxer).
  */
 
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
+extern int vsnprintf(char *out, size_t len, const char *fmt, va_list ap);
 extern void *mmap(void *addr, size_t len, int prot, int flags, int fd, long off);
 extern int   munmap(void *addr, size_t len);
 
@@ -537,4 +539,39 @@ void *valloc(size_t size)
 {
     void *p = 0;
     return posix_memalign(&p, PAGE, size) == 0 ? p : 0;
+}
+
+/*
+ * libc functions that return memory the caller frees. The console's own versions
+ * take it from the libc's heap, and the free() above leaves blocks it does not know
+ * alone: every string from them leaked (libass and fontconfig use strdup a lot).
+ * realpath stays the console's: its only caller, fontconfig, passes its own buffer.
+ */
+char *strdup(const char *s)
+{
+    size_t n = strlen(s) + 1;
+    char *p = malloc(n);
+    if (p)
+        memcpy(p, s, n);
+    return p;
+}
+
+int vasprintf(char **out, const char *fmt, va_list ap)
+{
+    va_list measure;
+    va_copy(measure, ap);
+    int n = vsnprintf(0, 0, fmt, measure);
+    va_end(measure);
+    *out = 0;
+    if (n < 0)
+        return -1;
+    char *p = malloc((size_t)n + 1);
+    if (!p)
+        return -1;
+    if (vsnprintf(p, (size_t)n + 1, fmt, ap) < 0) {
+        free(p);
+        return -1;
+    }
+    *out = p;
+    return n;
 }

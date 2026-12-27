@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace jf {
@@ -495,7 +496,18 @@ private:
     bool can_record_ = false, live_tv_access_ = false;
     std::vector<std::string> latest_excludes_;
     bool hide_played_in_latest_ = true;   /* the user's "hide played in latest" (validate) */
-    void set_error(std::string e) { std::lock_guard<std::mutex> g(error_lock_); error_ = std::move(e); }
+    /* Never throws: a mutex's first lock takes memory from the system, and when that
+     * is refused lock() throws, which nobody catches on a worker thread. A failed
+     * request must not end the app; its message is dropped instead. The constructor
+     * calls this once, so the first lock happens at sign-in, not at the first failure. */
+    void set_error(std::string e) noexcept
+    {
+        try {
+            std::lock_guard<std::mutex> g(error_lock_);
+            error_ = std::move(e);
+        } catch (const std::system_error &) {
+        }
+    }
     std::string error_;
     mutable std::mutex error_lock_;
     std::atomic<int> unreachable_{0};   /* see unreachable_streak */
