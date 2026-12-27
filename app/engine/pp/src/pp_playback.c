@@ -311,7 +311,10 @@ int pp_playback_push_frame(pp_playback *pb, const pp_frame *src)
     if (pp_clock_is_paused(&pb->clock))
         return 1;
 
-    if (!pb->clock.started) {
+    if (src->pts_us == INT64_MIN) {
+        /* No time known (the first picture of an AVI): show it, but never
+         * anchor or compare the clock on it. */
+    } else if (!pb->clock.started) {
         pp_clock_start(&pb->clock, src->pts_us);
     } else if (pp_clock_wait_or_drop(&pb->clock, src->pts_us) == PP_CLOCK_DROP) {
         pb->stats.frames_late_dropped++;
