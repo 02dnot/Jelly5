@@ -80,6 +80,7 @@ void pp_clock_pause(pp_clock *c)
         return;
     c->media_at_pause_us = pp_clock_media_us(c);
     c->pause_host_us = now_us();
+    c->follow_n = 0;
     c->paused = 1;
     c->stats.pause_count++;
 }
@@ -136,6 +137,35 @@ void pp_clock_reset(pp_clock *c)
 int pp_clock_is_paused(const pp_clock *c)
 {
     return c && c->paused;
+}
+
+/*
+ * Jelly5: keep up with the sound. The port plays out what it holds after a pause,
+ * while this clock stops at once, so every pause left the picture 40-100 ms further
+ * behind; the audio-master gate only holds back a picture that is ahead.
+ *
+ * The sound's clock moves a block (43 ms) at a time, so only the smallest lead in a
+ * window counts. The window is 48 frames because at 24 fps a frame is nearly as long
+ * as a block: a shorter one sees only part of the step. Leads past the late limit
+ * are timeline jumps, left to the re-anchoring in pp_clock_wait_or_drop.
+ */
+#define FOLLOW_FRAMES  48
+#define FOLLOW_MAX_US  40000   /* a lead up to this is left alone */
+#define FOLLOW_KEEP_US 20000   /* what a correction leaves */
+
+void pp_clock_follow(pp_clock *c, int64_t sound_us)
+{
+    int64_t lead;
+    if (!c || !c->started || c->paused)
+        return;
+    lead = sound_us - pp_clock_media_us(c);
+    if (c->follow_n == 0 || lead < c->follow_min_us)
+        c->follow_min_us = lead;
+    if (++c->follow_n < FOLLOW_FRAMES)
+        return;
+    c->follow_n = 0;
+    if (c->follow_min_us > FOLLOW_MAX_US && c->follow_min_us < c->max_late_us)
+        c->media_start_pts_us += c->follow_min_us - FOLLOW_KEEP_US;
 }
 
 int pp_clock_wait_or_drop(pp_clock *c, int64_t pts_us)
