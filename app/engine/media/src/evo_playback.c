@@ -638,6 +638,11 @@ int decode_next_video_frame(void)
                  * at presentation time; dropping demux packets breaks decoder GOP integrity. */
                 if (behind > 0.45 && !g_pp_pb.active)
                     prospero_video_queue_drain_nonkey(24);
+
+                /* Jelly5: the picture's clock catches up with the sound after a pause. */
+                if (g_pp_pb.active && audio_stream_index >= 0 && audio_handle >= 1 &&
+                    pf.pts_us != INT64_MIN)
+                    pp_clock_follow(&g_pp_pb.clock, pf.pts_us + (int64_t)(behind * 1000000.0));
             } else if (video_fps > 1.0 && !g_pp_pb.active) {
                 /*
                  * Audio not running yet: pace by nominal frame interval so

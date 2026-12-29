@@ -39,6 +39,8 @@ typedef struct pp_clock {
     int64_t max_early_us;
     double speed;                /* Jelly5: media time per host time (0 = 1x) */
     uint64_t last_present_host_us; /* when a frame last went through */
+    int64_t follow_min_us;   /* Jelly5: pp_clock_follow's window */
+    int     follow_n;
     pp_clock_stats stats;
 } pp_clock;
 
@@ -53,6 +55,9 @@ int64_t pp_clock_media_us(const pp_clock *c);
 /** Jelly5: run at `speed` from now on (playback speed), the media time kept. */
 void pp_clock_set_speed(pp_clock *c, double speed);
 int pp_clock_wait_or_drop(pp_clock *c, int64_t pts_us);
+/** Jelly5: the sound's position now, once per frame; catches this clock up when it
+ *  has fallen behind the sound. */
+void pp_clock_follow(pp_clock *c, int64_t sound_us);
 
 /** Freeze media timeline. Safe if already paused. */
 void pp_clock_pause(pp_clock *c);
