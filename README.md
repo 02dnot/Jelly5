@@ -87,6 +87,7 @@ Jelly5 brings your Jellyfin or Emby library to the PS5 as a real app: a fast, sh
   | --- | --- | --- |
   | 11.60 | Poops | Tested |
   | 13.60 | Relapse | Works (reported by a user) |
+  | 14.20 | nexHEN 1.50 with kstuff-ng 1.06 (see *Troubleshooting*) | Starts and finds the server; playback not tested |
 
   Other firmware with the same tools should work too. If yours does (or doesn't), open an issue.
 - A way to copy files to the console: **[ps5upload](https://github.com/phantomptr/ps5upload)** (recommended), or FTP (**ftpsrv** on port 2121 or **etaHEN** on 1337) with a client such as FileZilla.
@@ -187,6 +188,9 @@ Limits of the platform, not of Jelly5:
 | Problem | What to do |
 | --- | --- |
 | No Jelly5 tile | Check the path is exactly `/data/homebrew/PPSA99505/eboot.bin`, then rerun ShadowMount+ or reboot and jailbreak again. |
+| 14.xx with nexHEN: no tile, and ShadowMount+ says kstuff is not found | If `/data/nexHEN/logs/bootstrapper.txt` says the firmware is not supported by kstuff-ng, copy `kstuff-14xx.elf` from [kstuff-ng 1.06 or later](https://github.com/EchoStretch/kstuff-ng/releases) to `/data/nexHEN/assets/services/kstuff.elf`. Restart, jailbreak again, then run nexHEN and ShadowMount+. Only 14.20 has been tried. |
+| The tile is there but Jelly5 won't start after a restart | Payloads don't survive a restart: jailbreak again and rerun your HEN and ShadowMount+. |
+| "Can't Continue Using Game or App" | Highlight the tile, press **Options**, choose **Close App**, then start it again. |
 | The upload fails ("Text file busy") | Jelly5 is still running: close it first. |
 | Your server isn't listed | Type its address. Discovery needs UDP port 7359; in Docker, publish `7359/udp`, and in Jellyfin turn on *Enable auto discovery*. |
 | No previews when scrubbing | The server makes them. Jellyfin: turn on *Enable trickplay image extraction* in the library and run *Generate Trickplay Images*. Emby: turn on *Thumbnail image extraction*. |
